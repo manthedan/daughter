@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Info, Library, SlidersHorizontal } from "lucide-react";
 import { probeNext, streamGenerate } from "../api";
 import { onStatus, retryLoad } from "../engine/client";
+import { english, englishSoon, setFluent, useFluent } from "../fluent/client";
 import { readText } from "../lang/english";
 import { GLOSSES, glossOf, isHan } from "../lang/gloss";
 import { blankTree } from "../store";
@@ -36,7 +37,6 @@ const BEGINNINGS = [
 ];
 
 const idOf = (ch: string) => Math.max(0, GLOSSES.findIndex((g) => g.char === ch));
-const english = (zh: string) => readText(zh).map((l) => l.text).join(" ");
 const visible = (zh: string) => zh.replace(/[~\n]+/g, " ").trim();
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -91,6 +91,7 @@ export default function Duet() {
   const [waiting, setWaiting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [spoken, setSpoken] = useState("");
+  const fluent = useFluent();
   const [probe, setProbe] = useState<{ prompt: string; result: ProbeResponse } | null>(null);
   const [cell, setCell] = useState(() => cellFor(innerHeight, innerWidth));
 
@@ -217,7 +218,9 @@ export default function Duet() {
         return grow(cut.tree, cut.nodeId, answers.map((a) => [{ ...a, voice: "she" as const, meta }])).tree;
       }, "her answer");
       setAt(null);
-      setSpoken(`She sang: ${visible(answers[0].text)} ${english(answers[0].text)}`);
+      // Asked for now, the better readings are there when she has finished singing.
+      for (const a of answers) english(a.text);
+      void englishSoon(answers[0].text).then((en) => setSpoken(`She sang: ${visible(answers[0].text)} ${en}`));
       setHeard(calm() ? null : from);
       if (calm() && on) window.setTimeout(() => singingRef.current && void answer({ on: true }), 1500);
     },
@@ -583,9 +586,10 @@ export default function Duet() {
       {sheet === "manner" && (
         <Panel title="Her manner" onClose={() => setSheet(null)}>
           <MannerPanel
-            manner={manner} aid={aid} sound={sound}
+            manner={manner} aid={aid} sound={sound} fluent={fluent}
             onManner={setManner} onAid={setAid}
             onSound={(on) => { if (on) wakeSound(); setSound(on); }}
+            onFluent={setFluent}
           />
         </Panel>
       )}

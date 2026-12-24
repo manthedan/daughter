@@ -176,12 +176,12 @@ class Session {
     this.context.setDefaultTimeout(8000);
     await this.context.addInitScript(breakable, seed);
     // The model comes from this server even if it is asked for elsewhere: no test traffic outside.
-    await this.context.route(/model\.safetensors|\/config\.json/, async (route) => {
+    await this.context.route(/model\.safetensors|\/config\.json|english[^/]*\.bin/, async (route) => {
       const url = route.request().url();
       if (this.network) hits[this.network]++;
       if (this.network === "network 500") return route.fulfill({ status: 500, body: "no" });
       if (this.network === "network offline") return route.abort("internetdisconnected");
-      const file = new URL(`model/${url.includes("config.json") ? "config.json" : "model.safetensors"}`, APP);
+      const file = url.endsWith(".bin") ? new URL(url) : new URL(`model/${url.includes("config.json") ? "config.json" : "model.safetensors"}`, APP);
       const response = await route.fetch({ url: file.href });
       const body = await response.body();
       const headers = { "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" };

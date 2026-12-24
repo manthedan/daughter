@@ -25,7 +25,7 @@ const say = async (page, words) => {
 };
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
-async function check(name, { width = 1360, height = 900, ...more }, test, address = APP) {
+async function check(name, { width = 1360, height = 900, ...more }, test, address = APP, expected = []) {
   const phone = width < 760;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone, ...more });
   const page = await context.newPage();
@@ -38,7 +38,7 @@ async function check(name, { width = 1360, height = 900, ...more }, test, addres
       await page.goto(address);
       await page.waitForSelector(".lean, .take-card, .starter-chip");
     });
-    assert.deepEqual(problems, []);
+    assert.deepEqual(problems.filter((p) => !expected.some((e) => e.test(p))), []);
     assert.equal(await overflow(page), 0);
     console.log("ok  ", name);
   } catch (err) {
@@ -64,7 +64,7 @@ for (const [where, size] of [["desktop", {}], ["phone", { width: 390, height: 84
     const wanted = await others.nth(0).locator("[lang]").textContent();
     await others.nth(0).click();
     await settle(page);
-    assert.equal(await text(page), `娘，你在哪？${wanted.replace(/ /g, "")}`);
+    assert.equal((await text(page)).replace(/↵/g, ""), `娘，你在哪？${wanted.replace(/[ ↵]/g, "")}`);
     assert.equal(await others.count(), n, "the answer left behind can be chosen again");
     await page.keyboard.press("Control+z");
     await settle(page);
@@ -211,6 +211,45 @@ await check("asked before the model is there, she answers as soon as it is", {},
   release();
   await answered(page);
 });
+
+const english = (page) => page.textContent(".line.you .en");
+const BROKEN = "年年都愛你。"; // the rules make "Year after year all love you." of it
+const RULES = /Year after year all love you/;
+
+await check("better English comes for a line the rules read badly, and only then", {}, async (page, _, open) => {
+  const fetched = [];
+  page.on("request", (r) => /english.*\.bin/.test(r.url()) && fetched.push(r.url()));
+  await open();
+  await page.waitForTimeout(300);
+  assert.equal(fetched.length, 0, "nobody needs it yet");
+  await say(page, BROKEN);
+  await page.waitForFunction(() => /love/.test(document.querySelector(".line.you .en").textContent) && !/year all love/.test(document.querySelector(".line.you .en").textContent));
+  assert.equal(fetched.length, 1);
+  await page.click('nav button[aria-label="Read"]');
+  assert.doesNotMatch(await page.textContent(".reading"), RULES);
+  assert.match(await page.textContent(".panel .fine"), /very small translator/);
+});
+
+await check("without the translator, by choice or by accident, the rules do", {}, async (page, _, open) => {
+  let asked = 0;
+  await page.route(/english.*\.bin/, (route) => (asked++, route.fulfill({ status: 404, body: "" })));
+  await open();
+  await say(page, BROKEN);
+  await page.waitForTimeout(400);
+  assert.equal(asked, 1);
+  assert.match(await english(page), RULES);
+  await page.click('nav button[aria-label="Her manner"]');
+  assert.match(await page.textContent(".manner"), /could not be fetched/);
+  const box = page.locator(".manner label", { hasText: "Better English" }).locator("input");
+  assert.equal(await box.isChecked(), true);
+  await box.uncheck();
+  await page.reload();
+  await page.waitForSelector(".lean");
+  await say(page, BROKEN);
+  await page.waitForTimeout(400);
+  assert.equal(asked, 1, "nothing is fetched once it is switched off");
+  assert.match(await english(page), RULES);
+}, APP, [/404/]);
 
 await check("a poem is still there after a reload, and in the loom, and back", {}, async (page, _, open) => {
   await open();

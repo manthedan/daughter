@@ -50,7 +50,11 @@ What you can do:
 
 With the keyboard, just type. `Enter` lets her answer, `↑` and `↓` go back and forth in the poem, `Backspace` takes back the end, and `Ctrl+Z` undoes.
 
-The English under her lines comes from rules written for her characters. A line in italics made no whole sentence, so it is read word by word.
+### The English under her lines
+
+Rules written for her characters read most lines at once. For the others, about one in six, there is a very small translator that has learned only what can be said with her 384 characters. It is 172 KB, against 39 MB for the one on OpenAI's page, and in a blind comparison it read these lines of hers better. It is optional: the page fetches it when the first such line comes, and *Her manner* has a switch for it. Until it answers, and without it, the reading of the rules stays. A line in italics is one they could only read word by word.
+
+[How the translator was made](scripts/translator/README.md) has the details and the comparison.
 
 ## Run it
 
@@ -141,6 +145,7 @@ The model's arithmetic is in `kernel/kernel.rs`. After changing it, run `npm run
 
 - **App:** adapted from [Inky](https://github.com/deepfates/inky), MIT. See [LICENSE](LICENSE).
 - **Model:** trained by the AI agents described in OpenAI's report [A Sonnet for Another Machine](https://openai.com/index/surprising-agent-behavior-in-eim1/), published in OpenAI's sampler page and unpacked at [Sauers/daughter-eim1](https://huggingface.co/Sauers/daughter-eim1). **The source states no licence for the weights**, so they are not part of this project's code and git ignores `public/model/`.
+- **Translator:** our own, trained for this app and under the same licence as its code. It learned from English written by Qwen3.6-35B-A3B and Qwen3-8B, both Apache 2.0.
 - **Chinese typefaces:** subsets of Noto Serif TC and Noto Sans TC, SIL Open Font License 1.1. The licence texts are in `src/fonts/`.
 
 `npm run build` makes a static site in `dist/`. If `public/model/` exists, the build includes the weights; delete that folder first if you do not want to publish them.

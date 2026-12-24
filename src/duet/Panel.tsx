@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { read, useFluent, type FluentState } from "../fluent/client";
 import { readText } from "../lang/english";
 import type { ReadingAid, TreeSummary } from "../types";
 import { READING_AIDS } from "../types";
@@ -38,7 +39,7 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
 
 /** The lines of the poem in both languages. */
 function linesOf(poem: Poem) {
-  return readText(poem.text).map((line) => ({
+  return read(poem.text).map((line) => ({
     ...line,
     zh: line.zh.replace(/[~\n]/g, "").trim(),
     begins: /^\s*~/.test(line.zh) || poem.text[line.at - 1] === "~",
@@ -47,6 +48,7 @@ function linesOf(poem: Poem) {
 }
 
 export function Reading({ poem, onSay }: { poem: Poem; onSay: (message: string) => void }) {
+  const fluent = useFluent();
   const lines = linesOf(poem);
   if (!lines.length) return <p>There is nothing to read yet.</p>;
   const copy = async () => {
@@ -70,8 +72,9 @@ export function Reading({ poem, onSay }: { poem: Poem; onSay: (message: string) 
         ))}
       </ol>
       <p className="fine">
-        The English comes from a small set of rules made for her 384 characters. Lines in italics made no whole
-        sentence, so they are read word by word.
+        The English comes from a small set of rules made for her 384 characters
+        {fluent === "ready" && ", and where they are not enough, from a very small translator that knows only these"}.
+        {lines.some((l) => !l.whole) && " Lines in italics are read word by word."}
       </p>
       <p><button type="button" className="go" onClick={copy}>Copy both languages</button></p>
     </>
@@ -158,9 +161,11 @@ export function MannerPanel(p: {
   manner: Manner;
   aid: ReadingAid;
   sound: boolean;
+  fluent: FluentState;
   onManner: (next: Manner) => void;
   onAid: (aid: ReadingAid) => void;
   onSound: (on: boolean) => void;
+  onFluent: (on: boolean) => void;
 }) {
   const { manner } = p;
   const step = Math.max(0, ECHOES.findIndex(([x]) => x === manner.echo));
@@ -204,6 +209,13 @@ export function MannerPanel(p: {
       <label className="check">
         <input type="checkbox" checked={p.sound} onChange={(e) => p.onSound(e.target.checked)} />
         <span>Let me hear her. Each character has a note of its own, and an echo sounds twice.</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={p.fluent !== "off"} onChange={(e) => p.onFluent(e.target.checked)} />
+        <span>
+          Better English for long and broken lines, from a tiny translator that knows only her world. It is fetched when
+          the first such line comes, all 172 KB of it.{p.fluent === "failed" && " It could not be fetched just now."}
+        </span>
       </label>
       <p><button type="button" className="quiet" onClick={() => p.onManner(USUAL)}>Back to her usual manner</button></p>
     </div>
