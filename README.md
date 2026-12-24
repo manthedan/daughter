@@ -68,3 +68,5 @@ The model's arithmetic is in `kernel/kernel.rs`. After changing it, run `npm run
 - **Chinese typefaces:** subsets of Noto Serif TC and Noto Sans TC, SIL Open Font License 1.1. The licence texts are in `src/fonts/`.
 
 `npm run build` makes a static site in `dist/`. If `public/model/` exists, the build includes the weights; delete that folder first if you do not want to publish them.
+
+If the host sends the two headers in `vite.config.ts`, the model can use several threads. Without them it uses one, which takes about twice as long.

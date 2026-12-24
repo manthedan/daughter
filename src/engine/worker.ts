@@ -2,6 +2,7 @@ import type { ModelStatus, StreamStepItem } from "../types.ts";
 import { createEngine } from "./create.ts";
 import type { Engine, Tick } from "./ops.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
+import type { Post } from "./simd.ts";
 import { loadFiles, MODEL_ID, TOTAL_BYTES } from "./weights.ts";
 
 const scope = self as unknown as {
@@ -25,13 +26,28 @@ function report(patch: Partial<ModelStatus>): void {
   scope.postMessage({ type: "status", status });
 }
 
+/**
+ * Threads to help the model along. They need shared memory, which browsers give only to pages
+ * sent with the headers in vite.config.ts. More than four in all are no faster: on most
+ * computers the next cores are slow ones, and the fast ones would wait for them.
+ */
+function helpers(): number {
+  if (!globalThis.crossOriginIsolated || typeof Worker !== "function") return 0;
+  const cores = navigator.hardwareConcurrency ?? 1;
+  return cores >= 8 ? 3 : cores >= 4 ? 1 : 0;
+}
+
+function spawn(post: Post): void {
+  new Worker(new URL("./helper.ts", import.meta.url), { type: "module" }).postMessage(post);
+}
+
 async function load(baseUrl: string): Promise<void> {
   if (loading || engine) return;
   loading = true;
   report({ status: "loading", error: null, loadedBytes: 0 });
   try {
     const files = await loadFiles(baseUrl, (loadedBytes) => report({ loadedBytes }));
-    engine = await createEngine(files.config, files.weights);
+    engine = await createEngine(files.config, files.weights, helpers(), spawn);
     report({ status: "ready", source: files.source, loadedBytes: TOTAL_BYTES });
   } catch (err) {
     report({ status: "error", error: (err as Error).message });
