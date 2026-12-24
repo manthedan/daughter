@@ -16,7 +16,7 @@ import { Moon } from "./Moon";
 import { About, MannerPanel, Panel, Poems, Reading } from "./Panel";
 import { addYours, CONTEXT, cutAt, endOf, grow, memoryAt, poemOf, swapOne, takeBack, voiceOf, waysFrom, type Poem } from "./poem";
 import { Say } from "./Say";
-import { Scroll, type Thread } from "./Scroll";
+import { moonColumns, Scroll, type Thread } from "./Scroll";
 import { playCharacter, wakeSound } from "./sound";
 
 type Sheet = "reading" | "poems" | "manner" | "about";
@@ -61,7 +61,7 @@ function savedAid(): ReadingAid {
 
 /** Eight squares have to fit above the rest of the page. */
 const cellFor = (height: number, width: number) =>
-  Math.round(Math.max(33, Math.min(46, height * (width > 760 ? 0.049 : 0.04))));
+  Math.round(Math.max(33, Math.min(46, height * (width > 760 ? 0.047 : 0.04))));
 
 const EMPTY: Poem = { sung: [], text: "", turns: [], lead: 1, forks: new Set() };
 
@@ -416,7 +416,7 @@ export default function Duet() {
         <h1>Daughter <span lang="zh-Hant">女兒</span></h1>
         {length > 0 && (
           <p className="memory is-small" aria-label={`She remembers ${memory.count} of ${CONTEXT} characters`}>
-            <Moon share={memory.count / CONTEXT} size={30} /> <span><b>{memory.count}</b> of {CONTEXT}</span>
+            <Moon share={memory.count / CONTEXT} size={30} /> <span><b>{memory.count}</b><span className="of"> of {CONTEXT}</span></span>
           </p>
         )}
         <nav aria-label="More">
@@ -428,7 +428,7 @@ export default function Duet() {
         </nav>
       </header>
 
-      <div className="silk" style={{ "--cell": `${cell}px` } as React.CSSProperties}>
+      <div className="silk" style={{ "--cell": `${cell}px`, "--moon": moonColumns(cell) } as React.CSSProperties}>
       <Scroll
         poem={poem}
         shown={heard ?? length}
@@ -450,8 +450,8 @@ export default function Duet() {
         <div className="opening">
           <h2>Sing a line, and she sings one back.</h2>
           <p>
-            She is a very small poet. She has 384 characters, all of them below, and remembers the last 128: that is the
-            lit part of the scroll.
+            She is a very small poet. She has 384 characters, all of them below, and remembers the last 128, the lit part
+            of this scroll. It is read downwards, from right to left.
           </p>
         </div>
       )}

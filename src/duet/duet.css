@@ -42,7 +42,7 @@ a { color: var(--indigo-night); }
 :focus-visible { outline: 2px solid var(--vermilion-night); outline-offset: 2px; }
 .soft { color: var(--soft); }
 
-.duet { height: 100dvh; min-height: 640px; display: grid; grid-template-rows: repeat(5, max-content) minmax(190px, 1fr); }
+.duet { height: 100dvh; display: grid; grid-template-rows: repeat(5, max-content) minmax(150px, 1fr); }
 .duet > * { min-width: 0; }
 
 .quiet { font: 500 16px/1.2 var(--small); color: var(--moonlight); padding: 8px 10px; border-radius: 3px; }
@@ -58,7 +58,7 @@ a { color: var(--indigo-night); }
 .sky .quiet svg { display: none; }
 .memory { color: var(--soft); }
 .memory.is-small { display: flex; align-items: center; gap: 8px; font-size: 16px; white-space: nowrap; }
-.memory.is-large { position: absolute; left: 0; top: 1px; bottom: 1px; width: calc(6 * var(--cell)); padding-right: 28px; background: linear-gradient(to left, transparent, #121a2c 44px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; font-size: 17px; line-height: 1.3; pointer-events: none; }
+.memory.is-large { position: absolute; left: 0; top: 1px; bottom: 1px; width: calc(var(--moon) * var(--cell)); padding-right: 28px; background: linear-gradient(to left, transparent, #121a2c 44px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; font-size: 17px; line-height: 1.3; pointer-events: none; }
 .memory.is-large p { width: 172px; min-height: 66px; }
 .memory.is-large .moon { filter: drop-shadow(0 0 22px rgb(238 241 234 / 0.28)); }
 .memory b { font-weight: 500; color: var(--moonlight); font-variant-numeric: tabular-nums; }
@@ -148,6 +148,7 @@ kbd { font: 500 14px/1 var(--small); color: var(--far); }
 .say { display: flex; gap: 8px; align-items: center; padding: 0 var(--edge) 10px; position: relative; z-index: 3; }
 .say-box { position: relative; flex: 1; min-width: 0; }
 .say input { width: 100%; padding: 11px 14px; background: var(--night-up); border: 1px solid #47557a; border-radius: 3px; font: 400 18px/1.3 var(--text); }
+.say input { text-overflow: ellipsis; }
 .say input::placeholder { color: var(--soft); opacity: 1; }
 .say input:focus { outline: 2px solid var(--moonlight); outline-offset: -1px; }
 .say > .quiet { border: 1px solid #47557a; padding: 12px 14px; white-space: nowrap; }
@@ -199,7 +200,7 @@ kbd { font: 500 14px/1 var(--small); color: var(--far); }
 .panel-sheet > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
 .panel h2 { font: 500 27px/1.2 var(--text); }
 .panel p + p, .about p, .about dl, .about blockquote { margin-bottom: 14px; }
-.fine { font-size: 16.5px; color: var(--soft); margin-top: 20px; }
+.panel .fine { font-size: 16.5px; color: var(--soft); margin: 20px 0 16px; }
 .about blockquote { font-size: 25px; font-style: italic; }
 .about dt { font-weight: 500; }
 .about dd { margin-bottom: 12px; }
@@ -229,8 +230,14 @@ kbd { font: 500 14px/1 var(--small); color: var(--far); }
 .manner fieldset label { cursor: pointer; padding: 4px 0; }
 
 @media (max-width: 1159px) {
-  .opening { inset-block: 12px; left: 12px; width: auto; max-width: none; right: calc(1.6 * var(--cell)); padding: 0 12px; background: var(--silk); color: var(--ink); gap: 10px; }
+  .opening { inset-block: 12px; left: auto; right: calc(1.5 * var(--cell)); width: min(100vw - 1.5 * var(--cell) - 12px, 13.6 * var(--cell)); max-width: none; padding: 0 12px; background: var(--silk); color: var(--ink); gap: 10px; }
   .opening p { color: #333b4b; }
+  .leanings { overflow-x: auto; scrollbar-width: none; }
+  .lean { flex: 1 0 auto; min-width: 0; }
+}
+
+@media (max-width: 900px) {
+  .field-note .wide { display: none; }
 }
 
 @media (max-width: 760px) {
@@ -244,21 +251,44 @@ kbd { font: 500 14px/1 var(--small); color: var(--far); }
   .sky h1 span { display: none; }
   .sky .quiet { padding: 11px 9px; }
   .sky nav { margin-right: -9px; }
-  .band { grid-template-columns: minmax(0, 1fr); padding-block: 10px; height: auto; gap: 8px; }
+  .band { grid-template-columns: minmax(0, 1fr); padding-block: 4px 12px; height: auto; gap: 8px; }
   .line [lang] { font-size: 21px; }
   .line .en { font-size: 17.5px; }
   .line { grid-template-columns: 30px minmax(0, 1fr); }
   .exchange { gap: 4px; }
-  .others ol { max-height: 72px; }
+  .others ol { max-height: none; }
+  .others button { flex-wrap: wrap; gap: 0 10px; padding-block: 5px; }
+  .others [lang] { max-width: calc(100% - 26px); }
+  .others [lang], .others .en { white-space: normal; }
+  /* Straight under the poem, where the buttons stay put however long her answers are. */
+  .say { order: 1; padding-top: 10px; }
+  .band { order: 2; }
+  .leanings { order: 3; }
+  .field { order: 4; }
   .say { flex-wrap: wrap; }
   .say-box { flex: 1 0 100%; }
   .say .go { flex: 1; text-align: center; }
-  .leanings { overflow-x: auto; scrollbar-width: none; }
-  .lean { flex: 0 0 auto; min-width: 0; }
+  /* The keyboard of a phone comes up from below. */
+  .offers { top: auto; bottom: calc(100% + 4px); max-height: min(300px, 40dvh); box-shadow: 0 -8px 40px rgb(0 0 0 / 0.5); }
   .field-note { white-space: normal; font-size: 15px; }
   .chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(43px, 1fr)); grid-auto-rows: max-content; }
   .chars h3 { grid-column: 1 / -1; max-width: none; padding: 8px 4px 2px; }
   .char, .chars.aid-none .char { width: auto; }
+}
+
+/* Where there is little height the page scrolls as a whole, and the poem stays in sight at the top. */
+@media (max-width: 760px), (max-height: 760px) {
+  .duet { height: auto; min-height: 100dvh; grid-template-rows: none; align-content: start; }
+  .chars { overflow: visible; flex: none; }
+}
+@media (max-width: 760px) and (min-height: 600px), (max-height: 760px) and (min-height: 600px) {
+  .silk { position: sticky; top: 0; z-index: 2; }
+}
+
+@media (max-width: 360px) {
+  .of { display: none; }
+  .sky .quiet { padding-inline: 7px; }
+  .sky nav { margin-right: -7px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

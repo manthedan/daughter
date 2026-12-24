@@ -5,7 +5,8 @@ import { CONTEXT, memoryAt, type Poem, type Sung } from "./poem";
 
 const ROWS = 8;
 const WINDOW_COLUMNS = CONTEXT / ROWS;
-export const MOON_COLUMNS = 6;
+/** Room for the moon and what is written under it, in whole columns. */
+export const moonColumns = (cell: number) => Math.ceil(232 / cell);
 /** From this width on the moon stands beside the silk, and in the header below it. */
 export const WIDE = 1160;
 
@@ -82,7 +83,8 @@ export function Scroll({ poem, shown, cursor, rewound, keep, cell, aid, threads,
   const memory = memoryAt(cursor, lead);
   const first = memory.from / ROWS;
   const last = Math.floor((sung.length + lead) / ROWS);
-  const columns = Math.max(Math.ceil(width / cell), first + WINDOW_COLUMNS + (width >= WIDE ? MOON_COLUMNS : 1), last + (width >= WIDE ? MOON_COLUMNS : 1) + 1);
+  const moon = width >= WIDE ? moonColumns(cell) : 0;
+  const columns = Math.max(Math.ceil(width / cell), Math.max(first + WINDOW_COLUMNS, last + 1) + (moon || 1));
 
   useEffect(() => {
     const el = box.current!;
@@ -99,16 +101,16 @@ export function Scroll({ poem, shown, cursor, rewound, keep, cell, aid, threads,
     const now = -el.scrollLeft / cell;
     let to: number;
     if (rewound) {
-      const open = width >= WIDE ? visible - MOON_COLUMNS : visible;
+      const open = visible - moon;
       if (column >= now + 0.5 && column <= now + open - 1.5) return;
       to = column - open / 2;
     } else {
       // On a wide page the moon keeps its place to the left of the silk.
-      to = visible >= WINDOW_COLUMNS + MOON_COLUMNS ? first + WINDOW_COLUMNS + MOON_COLUMNS - visible : column - visible + 2;
+      to = moon && visible >= WINDOW_COLUMNS + moon ? first + WINDOW_COLUMNS + moon - visible : column - visible + 2;
     }
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({ left: -Math.max(0, to) * cell, behavior: calm ? "auto" : "smooth" });
-  }, [cell, column, first, rewound, width]);
+  }, [cell, column, first, moon, rewound]);
 
   const squares = useMemo(
     () =>
