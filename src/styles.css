@@ -2378,6 +2378,11 @@ button {
   background-color: var(--surface-active) !important;
 }
 
+.tok-span.tok-interactive:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.tok-span.tok-interactive:focus-visible,
 .tok-span.tok-selected,
 .tok-span.tok-spark-hit {
   outline: 1.5px solid var(--accent);

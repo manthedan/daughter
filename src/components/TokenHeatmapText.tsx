@@ -70,6 +70,9 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   const [popoverRect, setPopoverRect] = useState<DOMRect | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const spanRefs = useRef<Record<number, HTMLSpanElement | null>>({});
+  // One character per turn is a tab stop; from there, the arrow keys go along the text.
+  const [tabIdx, setTabIdx] = useState<number | null>(null);
+  const byKeyboardRef = useRef(false);
 
   useEffect(() => {
     setSelectedIdx(null);
@@ -89,13 +92,25 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
 
   useEffect(() => {
     if (selectedIdx === null) return;
+    if (byKeyboardRef.current) {
+      popoverRef.current?.querySelector<HTMLElement>(".surgery-row.is-chosen, .surgery-row")?.focus();
+    }
     const onDocClick = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) setSelectedIdx(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      const inside = popoverRef.current?.contains(document.activeElement);
+      if (e.key === "Escape" || (e.key === "Tab" && inside)) {
         e.stopPropagation();
+        e.preventDefault();
         setSelectedIdx(null);
+        if (byKeyboardRef.current) spanRefs.current[selectedIdx]?.focus();
+      } else if (inside && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.stopPropagation();
+        e.preventDefault();
+        const rows = [...popoverRef.current!.querySelectorAll<HTMLElement>(".surgery-row")];
+        const at = rows.indexOf(document.activeElement as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1);
+        rows[(at + rows.length) % rows.length]?.focus();
       }
     };
     window.addEventListener("mousedown", onDocClick);
@@ -119,6 +134,25 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
   if (tokens.length === 0) {
     return <PoemText text={node.text} aid={aid} start={start} seenFrom={seenFrom} trace={trace} />;
   }
+
+  /** A click anywhere on a card opens that branch; its characters are clickable once it is open. */
+  const isClickable = (tok: TokenSpan) => !asCard && tok.topK.length > 0 && tok.text.trim() !== "";
+  const stops = tokens.flatMap((tok, idx) => (isClickable(tok) ? [idx] : []));
+  const tabStop = tabIdx !== null && stops.includes(tabIdx) ? tabIdx : stops[0];
+
+  const onCharacterKey = (e: React.KeyboardEvent, idx: number) => {
+    // After a mouse click, the arrow keys go on moving between branches.
+    if (!byKeyboardRef.current || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const at = stops.indexOf(idx);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: stops.length - 1 }[e.key];
+    if (to !== undefined) spanRefs.current[stops[to]]?.focus();
+    else if (e.key === "Enter" || e.key === " ") {
+      setPopoverRect(e.currentTarget.getBoundingClientRect());
+      setSelectedIdx(idx);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   const hovered = hoveredIdx !== null ? tokens[hoveredIdx] : undefined;
   const selected = selectedIdx !== null ? tokens[selectedIdx] : undefined;
@@ -151,9 +185,8 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               borderBottomColor: opened ? "var(--accent)" : colors.border,
             }
           : undefined;
-        // A click anywhere on a card opens that branch; its characters are clickable once it is open.
         const scored = tok.topK.length > 0;
-        const clickable = scored && !asCard;
+        const clickable = isClickable(tok);
         const mark = tok.text === "~";
 
         const span = (
@@ -181,6 +214,18 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               setHoverRect(e.currentTarget.getBoundingClientRect());
             }}
             onMouseLeave={() => setHoveredIdx((prev) => (prev === idx ? null : prev))}
+            {...(clickable && {
+              role: "button",
+              tabIndex: idx === tabStop ? 0 : -1,
+              "aria-haspopup": "dialog",
+              "aria-expanded": selectedIdx === idx,
+              onMouseDown: () => (byKeyboardRef.current = false),
+              onFocus: (e: React.FocusEvent) => {
+                byKeyboardRef.current = e.currentTarget.matches(":focus-visible");
+                setTabIdx(idx);
+              },
+              onKeyDown: (e: React.KeyboardEvent) => onCharacterKey(e, idx),
+            })}
             onClick={(e) => {
               if (!clickable) return;
               e.stopPropagation();
