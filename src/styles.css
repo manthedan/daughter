@@ -4417,8 +4417,8 @@ button {
 
   .sampler-mobile-sliders {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    gap: 10px 20px;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--border);
   }
@@ -4428,11 +4428,21 @@ button {
   }
 
   .sampler-mobile-sliders input[type="range"] {
-    width: 84px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sampler-mobile-sliders label {
+    width: 78px;
+  }
+
+  .sampler-mobile-sliders .sampler-val {
+    width: 62px;
+    text-align: right;
   }
 
   .sampler-advanced {
-    max-height: 48vh;
+    max-height: min(48vh, max(110px, 100vh - 340px)); /* leaves room for the poem's buttons */
     overflow-y: auto;
   }
 
@@ -5576,6 +5586,39 @@ ruby.aid-pinyin rt {
   }
 }
 
+/* The poem's header stays on one line. The poem itself shows how far the model sees. */
+.loom-whisper-path > *,
+.loom-whisper-right > * {
+  flex-shrink: 0;
+}
+
+@media (max-width: 1100px) {
+  .loom-whisper-bar:has(.sibling-pager) .whisper-stat {
+    display: none;
+  }
+}
+
+/* Too wide for the phone's bar at the bottom, too narrow for all of the one at the top */
+@media (min-width: 720px) and (max-width: 899px) {
+  .topbar-left,
+  .tree-picker-btn {
+    min-width: 0;
+  }
+
+  .brand,
+  .topbar-center,
+  .topbar-right {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .synth-mode-btn svg,
+  .synth-mode-btn kbd,
+  .theme-trigger span:not(.theme-swatch-dot) {
+    display: none;
+  }
+}
+
 /* Narrow phones: the title gives way first, then what is said elsewhere too */
 @media (max-width: 719px) {
   .topbar-left,
@@ -5589,6 +5632,18 @@ ruby.aid-pinyin rt {
   .takes-mobile-pager {
     flex-shrink: 0;
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 419px) {
+  .loom-whisper-bar {
+    padding: 0 6px 0 10px;
+  }
+
+  .loom-whisper-path,
+  .loom-whisper-right,
+  .loom-whisper-bar .sibling-pager {
+    gap: 4px;
   }
 }
 

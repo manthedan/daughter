@@ -428,7 +428,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 <ChevronLeft size={12} />
               </button>
               <div className="pager-dots">
-                {siblings.map((sid, i) => (
+                {(siblings.length <= 12 ? siblings : []).map((sid, i) => (
                   <button
                     key={sid}
                     className={`pager-dot ${sid === activeNode.id ? "active" : ""}`}

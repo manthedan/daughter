@@ -479,6 +479,13 @@ export default function App() {
     };
   }, [saveNow]);
 
+  // What could not be saved is tried again, also if nothing more is written.
+  useEffect(() => {
+    if (!saveProblem) return;
+    const timer = window.setInterval(saveNow, 5000);
+    return () => window.clearInterval(timer);
+  }, [saveNow, saveProblem]);
+
   // Text in an open editor cannot be saved that quickly when the tab closes: have the browser ask.
   useEffect(() => {
     const onClose = (e: BeforeUnloadEvent) => {
@@ -1253,6 +1260,12 @@ export default function App() {
           switchMode("loom");
           return;
         }
+        if (showHorizon && isCompactLayout) {
+          // Here it lies over the page
+          setHoveredHorizon(null);
+          setShowHorizon(false);
+          return;
+        }
       }
 
       // Trap global shortcuts while modal drawer, menu, or palette is open
@@ -1287,8 +1300,7 @@ export default function App() {
         setShowTreeDrawer(false);
         setContextMenu(null);
         setThemeMenuOpen(false);
-        // Defer mount by one tick so the triggering '/' keystroke never lands in the autofocused input
-        window.setTimeout(() => setPaletteOpen(true), 0);
+        setPaletteOpen(true);
         return;
       }
       if (e.key === "k" || e.key === "K") {
@@ -1405,10 +1417,12 @@ export default function App() {
     handleToggleBookmark,
     handleToggleHoist,
     handleUndo,
+    isCompactLayout,
     isGenerating,
     lastChildByParent,
     mode,
     paletteOpen,
+    showHorizon,
     showToast,
     showTreeDrawer,
     switchMode,
