@@ -10,8 +10,9 @@ import type {
   TopKOption,
 } from "../types.ts";
 import { COPY_LANES } from "../types.ts";
+import { BATCH } from "./backend.ts";
 import { Context, Daughter, POEM_START, UNKNOWN, type Distribution } from "./daughter.ts";
-import { entropyBits, generator, sample, stopAfter, stopBefore, type PaceState } from "./sampling.ts";
+import { generator, sample, stopAfter, stopBefore, type PaceState } from "./sampling.ts";
 import { leadLength, type PromptOptions } from "./window.ts";
 
 /** Lets the worker notice a cancellation. Throws once the caller has given up. */
@@ -30,12 +31,29 @@ export class Engine {
     return { ctx: this.model.read(ids), total: ids.length };
   }
 
+  /** The `k` likeliest characters, likeliest first; of equals, the lower id. */
+  private topIds({ p }: Distribution, k: number): number[] {
+    const top: number[] = [];
+    let least = -1;
+    for (let id = 0; id < p.length; id++) {
+      if (id === UNKNOWN || (top.length === k && p[id] <= least)) continue;
+      let at = top.length < k ? top.length : k - 1;
+      for (; at > 0 && p[top[at - 1]] < p[id]; at--) top[at] = top[at - 1];
+      top[at] = id;
+      least = p[top[top.length - 1]];
+    }
+    return top;
+  }
+
   private topK(dist: Distribution, k: number): TopKOption[] {
-    const order = Array.from(dist.p.keys())
-      .filter((i) => i !== UNKNOWN)
-      .sort((a, b) => dist.p[b] - dist.p[a])
-      .slice(0, k);
-    return order.map((id) => this.option(dist, id));
+    return this.topIds(dist, k).map((id) => this.option(dist, id));
+  }
+
+  private nextOf(at: readonly { ctx: Context }[], copy: number): Distribution[] {
+    return this.model.next(
+      at.map((a) => a.ctx),
+      at.map(() => copy)
+    );
   }
 
   private option(dist: Distribution, id: number): TopKOption {
@@ -54,18 +72,18 @@ export class Engine {
   private span(ctx: Context, dist: Distribution, id: number, k: number): TokenSpan {
     const { prob, logprob, copyShare } = this.option(dist, id);
     const sources: { back: number; weight: number }[] = [];
-    for (let i = 0; i < ctx.size; i++) {
-      if (ctx.idAt(i) === id && dist.pointer[i] >= 0.01 * prob) {
+    ctx.ids().forEach((seen, i) => {
+      if (seen === id && dist.pointer[i] >= 0.01 * prob) {
         sources.push({ back: ctx.size - i, weight: dist.pointer[i] / prob });
       }
-    }
+    });
     sources.sort((a, b) => b.weight - a.weight);
     return {
       tokenId: id,
       text: this.model.chars[id],
       prob,
       logprob,
-      entropy: entropyBits(dist.p),
+      entropy: this.model.backend.entropyBits(dist.p),
       topK: this.topK(dist, k),
       copyShare,
       copyMass: dist.copyMass,
@@ -86,7 +104,7 @@ export class Engine {
       copyMass,
       view: {
         from: ctx.origin - leadLength(opts),
-        ids: Array.from({ length: ctx.size }, (_, i) => ctx.idAt(i)),
+        ids: ctx.ids(),
         weights: Array.from(pointer, (x) => x / copyMass),
       },
     };
@@ -100,26 +118,29 @@ export class Engine {
     const t0 = performance.now();
     const { ctx } = this.read(opts);
     const dist = ctx.next(opts.copy);
-    const items = [];
-    for (const option of this.topK(dist, opts.k)) {
-      await tick();
+    const branches = this.topK(dist, opts.k).map((option) => {
       const branch = ctx.fork();
       branch.write(option.id);
-      let continuation = "";
-      for (let i = 0; i < opts.rolloutTokens; i++) {
-        const best = this.topK(branch.next(opts.copy), 1)[0];
-        if (best.id === POEM_START && continuation !== "") break;
-        continuation += best.text;
-        branch.write(best.id);
-      }
-      items.push({ ...option, continuation });
+      return { ctx: branch, done: false, item: { ...option, continuation: "" } };
+    });
+    for (let i = 0; i < opts.rolloutTokens; i++) {
+      await tick();
+      const live = branches.filter((b) => !b.done);
+      const dists = this.nextOf(live, opts.copy);
+      live.forEach((b, n) => {
+        const [best] = this.topIds(dists[n], 1);
+        b.done = best === POEM_START && b.item.continuation !== "";
+        if (b.done) return;
+        b.item.continuation += this.model.chars[best];
+        b.ctx.write(best);
+      });
     }
     return {
       elapsedMs: performance.now() - t0,
       copy: opts.copy,
       copyMass: dist.copyMass,
-      entropy: entropyBits(dist.p),
-      items,
+      entropy: this.model.backend.entropyBits(dist.p),
+      items: branches.map((b) => b.item),
     };
   }
 
@@ -130,40 +151,39 @@ export class Engine {
   ): Promise<ConeResponse> {
     const t0 = performance.now();
     const { ctx } = this.read(opts);
-    const expand = async (
-      at: Context,
-      depth: number,
-      cumProb: number
-    ): Promise<{ entropy: number; children: ConeNode[] }> => {
+    const root = { entropy: 0, children: [] as ConeNode[] };
+    let level: { ctx: Context; cumProb: number; node: { entropy: number | null; children: ConeNode[] } }[] =
+      [{ ctx, cumProb: 1, node: root }];
+    for (let depth = opts.depth; depth > 0; depth--) {
       await tick();
-      const dist = at.next(opts.copy);
-      const children: ConeNode[] = [];
-      let mass = 0;
-      for (const option of this.topK(dist, opts.maxChildren)) {
-        if (children.length > 0 && mass >= opts.topP) break;
-        mass += option.prob;
-        const node: ConeNode = {
-          tokenId: option.id,
-          text: option.text,
-          prob: option.prob,
-          cumProb: cumProb * option.prob,
-          copyShare: option.copyShare ?? 0,
-          entropy: null,
-          children: [],
-        };
-        if (depth > 1) {
+      const dists = this.nextOf(level, opts.copy);
+      level = level.flatMap(({ ctx: at, cumProb, node }, n) => {
+        const dist = dists[n];
+        node.entropy = this.model.backend.entropyBits(dist.p);
+        const below: typeof level = [];
+        let mass = 0;
+        for (const option of this.topK(dist, opts.maxChildren)) {
+          if (node.children.length > 0 && mass >= opts.topP) break;
+          mass += option.prob;
+          const child: ConeNode = {
+            tokenId: option.id,
+            text: option.text,
+            prob: option.prob,
+            cumProb: cumProb * option.prob,
+            copyShare: option.copyShare ?? 0,
+            entropy: null,
+            children: [],
+          };
+          node.children.push(child);
+          if (depth === 1) continue;
           const next = at.fork();
           next.write(option.id);
-          const below = await expand(next, depth - 1, node.cumProb);
-          node.entropy = below.entropy;
-          node.children = below.children;
+          below.push({ ctx: next, cumProb: child.cumProb, node: child });
         }
-        children.push(node);
-      }
-      return { entropy: entropyBits(dist.p), children };
-    };
-    const { entropy, children } = await expand(ctx, opts.depth, 1);
-    return { elapsedMs: performance.now() - t0, copy: opts.copy, entropy, children };
+        return below;
+      });
+    }
+    return { elapsedMs: performance.now() - t0, copy: opts.copy, ...root };
   }
 
   /** What the model made of text somebody else wrote: one entry per character. */
@@ -174,19 +194,26 @@ export class Engine {
     const lead = leadLength({ prompt: opts.prompt + opts.text, startPoem: opts.startPoem });
     const before = this.model.encode((lead ? "~" : "") + opts.prompt);
     const chars = Array.from(opts.text);
+    const ids = this.model.encode(opts.text);
+    const ctx = this.model.read(before);
+    const moments = ids.map((id, i) => {
+      const at = { ctx: ctx.fork(), id, text: chars[i] };
+      ctx.write(id);
+      return at;
+    });
     const spans: TokenSpan[] = [];
-    // With nothing at all in front, the model has no opinion on the first character.
-    let ctx = before.length ? this.model.read(before) : null;
-    for (const ch of chars) {
+    if (moments.length && moments[0].ctx.size === 0) {
+      // With nothing at all in front, the model has no opinion on the first character.
+      const { id, text } = moments.shift()!;
+      spans.push({ tokenId: id, text, prob: 1, logprob: 0, entropy: 0, topK: [] });
+    }
+    for (let i = 0; i < moments.length; i += BATCH) {
       await tick();
-      const id = this.model.encode(ch)[0];
-      if (ctx) {
-        spans.push({ ...this.span(ctx, ctx.next(opts.copy), id, opts.topK), text: ch });
-        ctx.write(id);
-      } else {
-        spans.push({ tokenId: id, text: ch, prob: 1, logprob: 0, entropy: 0, topK: [] });
-        ctx = this.model.read([id]);
-      }
+      const some = moments.slice(i, i + BATCH);
+      const dists = this.nextOf(some, opts.copy);
+      some.forEach(({ ctx, id, text }, n) => {
+        spans.push({ ...this.span(ctx, dists[n], id, opts.topK), text });
+      });
     }
     return spans;
   }
@@ -211,6 +238,7 @@ export class Engine {
     const t0 = performance.now();
     const copies = opts.race ? [...COPY_LANES] : Array<number>(opts.n).fill(sampler.copy);
     const branches = copies.map((copy, i) => ({
+      branchIndex: i,
       copy,
       ctx: ctx.fork(),
       rand: generator(opts.race ? opts.seed : opts.seed + i),
@@ -227,16 +255,19 @@ export class Engine {
     let totalTokens = 0;
     for (let step = 0; step < sampler.maxTokens; step++) {
       const items: StreamStepItem[] = [];
-      for (const [branchIndex, b] of branches.entries()) {
-        if (b.done) continue;
-        await tick();
-        const dist = b.ctx.next(b.copy);
-        const recent = new Set<number>();
-        if (sampler.repetitionPenalty !== 1) {
-          for (let i = 0; i < b.ctx.size; i++) recent.add(b.ctx.idAt(i));
-        }
+      const live = branches.filter((b) => !b.done);
+      if (live.length === 0) break;
+      await tick();
+      const dists = this.model.next(
+        live.map((b) => b.ctx),
+        live.map((b) => b.copy)
+      );
+      for (const [n, b] of live.entries()) {
+        const { branchIndex } = b;
+        const dist = dists[n];
+        const recent = new Set(sampler.repetitionPenalty !== 1 ? b.ctx.ids() : []);
         const forced = step === 0 ? opts.forcedFirstId : undefined;
-        const id = forced ?? sample(dist, sampler, recent, b.rand);
+        const id = forced ?? sample(dist, sampler, recent, b.rand, this.model.backend);
         const span = this.span(b.ctx, dist, id, sampler.topLogprobs);
 
         if (forced === undefined) {
@@ -262,7 +293,6 @@ export class Engine {
         items.push({ branchIndex, span, finishReason });
         if (!b.done) b.ctx.write(id);
       }
-      if (items.length === 0) break;
       onStep(items);
     }
     return { totalTokens, elapsedSec: (performance.now() - t0) / 1000, promptTokens: total };

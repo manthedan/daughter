@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "model": "node scripts/model.mjs",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "bench": "node bench/run.ts"
   },
   "dependencies": {
     "d3-flextree": "^2.1.2",

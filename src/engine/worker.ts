@@ -1,8 +1,7 @@
 import type { ModelStatus, StreamStepItem } from "../types.ts";
-import { Daughter } from "./daughter.ts";
-import { Engine, type Tick } from "./ops.ts";
+import { createEngine } from "./create.ts";
+import type { Engine, Tick } from "./ops.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
-import { parseSafetensors } from "./safetensors.ts";
 import { loadFiles, MODEL_ID, TOTAL_BYTES } from "./weights.ts";
 
 const scope = self as unknown as {
@@ -32,8 +31,7 @@ async function load(baseUrl: string): Promise<void> {
   report({ status: "loading", error: null, loadedBytes: 0 });
   try {
     const files = await loadFiles(baseUrl, (loadedBytes) => report({ loadedBytes }));
-    const { config, vocab } = JSON.parse(new TextDecoder().decode(files.config));
-    engine = new Engine(new Daughter(parseSafetensors(files.weights), config, vocab));
+    engine = await createEngine(files.config, files.weights);
     report({ status: "ready", source: files.source, loadedBytes: TOTAL_BYTES });
   } catch (err) {
     report({ status: "error", error: (err as Error).message });

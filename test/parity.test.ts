@@ -3,26 +3,18 @@
  * Needs that page on disk: DAUGHTER_PAGE=/path/to/index.html npm test
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { Daughter } from "../src/engine/daughter.ts";
 import { Engine } from "../src/engine/ops.ts";
-import { parseSafetensors } from "../src/engine/safetensors.ts";
 import { DEFAULT_SAMPLER } from "../src/types.ts";
+import { freshModel, skip, vocab } from "./model.ts";
 import { loadReference } from "./reference.ts";
 
 const page = process.env.DAUGHTER_PAGE;
-const dir = new URL("../public/model/", import.meta.url);
 
-test("matches the published engine", { skip: !page || !existsSync(page) }, async (t) => {
+test("matches the published engine", { skip: skip || !page || !existsSync(page) }, async (t) => {
   const ref = loadReference(page!);
-  const { config, vocab } = JSON.parse(readFileSync(new URL("config.json", dir), "utf8"));
-  const file = readFileSync(new URL("model.safetensors", dir));
-  const model = new Daughter(
-    parseSafetensors(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer),
-    config,
-    vocab
-  );
+  const model = freshModel();
 
   await t.test("same vocabulary", () => assert.deepEqual(vocab, ref.chars));
 
@@ -51,9 +43,13 @@ test("matches the published engine", { skip: !page || !existsSync(page) }, async
     const rand = ref.generator(11);
     for (const length of [1, 64, 127, 128, 129, 192, 193, 256, 257, 700]) {
       const ids = Array.from({ length }, () => Math.floor(rand() * vocab.length));
-      const slow = model.read(ids.slice(0, 1));
-      for (const id of ids.slice(1)) slow.write(id);
-      const fast = model.read(ids);
+      // One model each: within one, both would arrive at the same remembered place.
+      const slow = freshModel().read(ids.slice(0, 1));
+      for (const id of ids.slice(1)) {
+        slow.next();
+        slow.write(id);
+      }
+      const fast = freshModel().read(ids);
       assert.equal(fast.origin, slow.origin, `origin at ${length}`);
       assert.equal(fast.size, slow.size, `size at ${length}`);
       assert.deepEqual(fast.next(1).p, slow.next(1).p, `odds at ${length}`);

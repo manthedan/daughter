@@ -1,3 +1,4 @@
+import type { Backend } from "./backend.ts";
 import { POEM_START, UNKNOWN, type Distribution } from "./daughter.ts";
 import type { StopMode } from "../types.ts";
 
@@ -25,9 +26,10 @@ export function sample(
   dist: Distribution,
   opts: SampleOptions,
   recent: ReadonlySet<number>,
-  rand: () => number
+  rand: () => number,
+  maths: Pick<Backend, "exp" | "log">
 ): number {
-  const logp = Float32Array.from(dist.p, Math.log);
+  const logp = Float32Array.from(maths.log(dist.p));
   logp[UNKNOWN] = -Infinity;
   if (opts.repetitionPenalty !== 1) {
     // Log-probabilities are never positive, so multiplying lowers them.
@@ -40,11 +42,13 @@ export function sample(
   if (!Number.isFinite(max)) throw new Error("The model returned unusable probabilities");
   if (opts.temperature <= 0) return best;
 
-  const weights = Array.from(logp, (x) => Math.exp((x - max) / opts.temperature));
+  const weights = new Float64Array(logp.length);
+  for (let i = 0; i < weights.length; i++) weights[i] = (logp[i] - max) / opts.temperature;
+  weights.set(maths.exp(weights));
   let total = weights.reduce((a, b) => a + b, 0);
 
   if (opts.minP > 0 || opts.topP < 1 || opts.topK > 0) {
-    const order = weights.map((_, i) => i).sort((a, b) => weights[b] - weights[a]);
+    const order = Array.from(weights.keys()).sort((a, b) => weights[b] - weights[a]);
     let kept = 0;
     let mass = 0;
     for (const id of order) {
@@ -68,12 +72,6 @@ export function sample(
     if (draw < 0) return i;
   }
   return best;
-}
-
-export function entropyBits(p: Float64Array): number {
-  let h = 0;
-  for (let i = 0; i < p.length; i++) if (p[i] > 0) h -= p[i] * Math.log2(p[i]);
-  return h;
 }
 
 const LINE_END = /[。！？\n]$/;
