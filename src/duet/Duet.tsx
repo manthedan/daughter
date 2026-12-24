@@ -114,7 +114,7 @@ export default function Duet() {
     setHeard(null);
   }, []);
 
-  const docs = useDocuments({ settleDraft: () => {}, stop, busy: () => abortRef.current !== null, say });
+  const docs = useDocuments({ settleDraft: () => {}, stop, busy: () => abortRef.current !== null, say, follow: true });
   const { tree, treeRef, mutateTree } = docs;
 
   const poem = useMemo(() => (tree ? poemOf(tree) : EMPTY), [tree]);

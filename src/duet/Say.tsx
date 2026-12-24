@@ -3,7 +3,7 @@ import { readSentence } from "../lang/english";
 import { fitToVocabulary } from "../lang/fit";
 import { GLOSSES, searchGlosses, isHan } from "../lang/gloss";
 import { wordForWord } from "../lang/chinese";
-import { searchSayings } from "../lang/phrases";
+import { saysTheSame, searchSayings } from "../lang/phrases";
 import { isComposing } from "../utils/platform";
 
 /** Something that can be sung in answer to what was typed. */
@@ -32,7 +32,8 @@ function offersFor(typed: string): { offers: Offer[]; note: string | null } {
           : null,
     };
   }
-  const sayings: Offer[] = searchSayings(text, 4).map(({ zh, en }) => ({ zh, en, kind: "saying" }));
+  const close = searchSayings(text, 4);
+  const sayings: Offer[] = close.map(({ zh, en }) => ({ zh, en, kind: "saying" }));
   const chars: Offer[] = searchGlosses(text)
     .filter((g) => isHan(g.char))
     .slice(0, 6)
@@ -44,7 +45,8 @@ function offersFor(typed: string): { offers: Offer[]; note: string | null } {
     literal.zh && !whole && !known ? [{ zh: literal.zh, en: readSentence(literal.zh).text, kind: "words" }] : [];
   const missing = whole ? [] : literal.missing;
   return {
-    offers: [...sayings, ...words, ...chars],
+    // What was said comes before what is only like it.
+    offers: close[0] && (saysTheSame(text, close[0]) || missing.length) ? [...sayings, ...words, ...chars] : [...words, ...sayings, ...chars],
     note: missing.length ? `She has no word for ${list(missing)}.` : null,
   };
 }
@@ -74,7 +76,12 @@ export function Say(p: Props) {
   useEffect(() => setPicked(0), [typed]);
 
   const take = (offer: Offer | undefined) => {
-    if (!offer) return;
+    if (!offer) {
+      // She has nothing for this: the note under the line says so.
+      p.inputRef.current?.focus();
+      setOpen(true);
+      return;
+    }
     setTyped("");
     setOpen(false);
     if (offer.kind === "char") p.onChar(GLOSSES.findIndex((g) => g.char === offer.zh));
@@ -169,7 +176,7 @@ export function Say(p: Props) {
           )}
         </div>
       </div>
-      <button type="submit" className="go" disabled={typed.trim() !== "" && offers.length === 0}>
+      <button type="submit" className="go">
         {typed.trim() ? (offers[picked]?.kind === "char" ? "Add it" : "Sing it") : p.action}
       </button>
       {p.singingOn ? (

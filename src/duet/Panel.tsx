@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { readText } from "../lang/english";
 import type { ReadingAid, TreeSummary } from "../types";
 import { READING_AIDS } from "../types";
@@ -8,7 +8,8 @@ import type { Poem } from "./poem";
 /** A sheet over the page. The browser's own dialog keeps the focus inside and gives it back. */
 export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Closed while it is still in the page: only then does the browser give the focus back.
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     if (!dialog.open) dialog.showModal();
     return () => dialog.close();

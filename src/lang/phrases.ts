@@ -167,6 +167,16 @@ const indexed = SAYABLE.map((saying) => ({ saying, words: words(`${saying.en} ${
 const spread = new Map<string, number>();
 for (const { words: ws } of indexed) for (const st of new Set(ws.map((w) => w.stem))) spread.set(st, (spread.get(st) ?? 0) + 1);
 
+/** Whether a saying is what was typed, give or take a word. */
+export function saysTheSame(query: string, { en, also }: Saying): boolean {
+  const asked = new Set(words(query).map(stem));
+  return [en, ...also.split(/(?<=[.?!])\s+/)].some((way) => {
+    const theirs = new Set(words(way).map(stem));
+    const both = [...asked].filter((w) => theirs.has(w)).length;
+    return both / (asked.size + theirs.size - both) >= 0.6;
+  });
+}
+
 /** The sayings closest to what somebody typed in English, best first. */
 export function searchSayings(query: string, limit = 5): Saying[] {
   const asked = words(query);

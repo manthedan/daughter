@@ -27,6 +27,8 @@ interface Host {
   stop: () => void;
   busy: () => boolean;
   say: (message: string) => void;
+  /** Go along when another tab moves to another part of the document. */
+  follow?: boolean;
 }
 
 export function useDocuments(page: Host) {
@@ -176,7 +178,7 @@ export function useDocuments(page: Host) {
         baseRef.current.set(treeId, stored);
         undoStackRef.current = []; // going back would undo the other tab's changes, too
         redoStackRef.current = [];
-        const activeNodeId = stored.nodes[before.activeNodeId] ? before.activeNodeId : stored.activeNodeId;
+        const activeNodeId = !host.current.follow && stored.nodes[before.activeNodeId] ? before.activeNodeId : stored.activeNodeId;
         showTree({ ...settled(stored), activeNodeId });
       }),
     [refreshTrees, showTree]

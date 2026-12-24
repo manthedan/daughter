@@ -1,11 +1,11 @@
 /**
- * What a newcomer needs, and what fuzz.mjs has broken before. Runs like fuzz.mjs:
- *   npm run build && npm run preview, then node test/browser/checks.mjs
+ * The loom: what a newcomer needs, and what fuzz.mjs has broken before. Runs like fuzz.mjs:
+ *   npm run build && npm run preview, then node test/browser/loom.mjs
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const APP = process.env.APP ?? "http://localhost:3840/loom.html";
+const APP = new URL("loom.html", process.env.APP ?? "http://localhost:3840/").href;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 let failed = 0;
 
