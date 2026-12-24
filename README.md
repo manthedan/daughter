@@ -116,8 +116,11 @@ On the loom, the English is one short meaning per character, not a translation o
 ## Checks
 
 ```bash
+npm run model
 npm test
 ```
+
+About half of the tests need the saved copy of the model and are skipped without it.
 
 `test/browser/` has scripts that work the built app in a real browser. They need Playwright, which is not among the dependencies:
 
