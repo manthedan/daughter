@@ -70,6 +70,7 @@ export interface PaceState {
   written: string;
   count: number;
   maxTokens: number;
+  minTokens?: number;
   mode: StopMode;
   /** Entropy of every step so far in this branch, oldest first. */
   entropies: readonly number[];
@@ -85,7 +86,7 @@ export function stopBefore(
 ): "natural" | "fork" | null {
   if (s.mode === "exact") return null;
   // "~" begins another poem, so the one being written is complete.
-  const minPoem = Math.max(4, Math.floor(s.maxTokens * 0.25));
+  const minPoem = s.minTokens ? 2 : Math.max(4, Math.floor(s.maxTokens * 0.25));
   if (nextId === POEM_START && s.count >= minPoem) return "natural";
   if (s.mode !== "fork") return null;
 
@@ -104,6 +105,6 @@ export function stopBefore(
 /** Decide whether to stop now that `written` ends where it does. */
 export function stopAfter(s: PaceState): "natural" | null {
   if (s.mode !== "natural") return null;
-  const minLine = Math.max(6, Math.floor(s.maxTokens * 0.58));
+  const minLine = s.minTokens ?? Math.max(6, Math.floor(s.maxTokens * 0.58));
   return s.count >= minLine && LINE_END.test(s.written) ? "natural" : null;
 }

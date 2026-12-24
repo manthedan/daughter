@@ -237,6 +237,7 @@ export class Engine {
         written: "",
         count: 0,
         maxTokens: sampler.maxTokens,
+        minTokens: sampler.minTokens,
         mode: sampler.stopMode,
         entropies: [] as number[],
       } satisfies PaceState,

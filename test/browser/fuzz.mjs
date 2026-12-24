@@ -9,11 +9,61 @@
  *
  * A failure is shortened to the fewest actions that still cause it and printed; play it
  * again with REPLAY='[…]'. APP is the address, CHROME a browser to use, HEADED=1 shows it.
+ * PAGE=loom does all this to the loom instead of the front page.
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const APP = process.env.APP ?? "http://localhost:3840/";
+/** Where to find things on the two pages of the app. */
+const PAGES = {
+  duet: {
+    path: "",
+    ready: ".lean",
+    start: ".beginnings button",
+    write: ".say .go",
+    targets: "button, input, [role=option], label",
+    drag: "input[type=range], .scroll",
+    open: "dialog[open], .offers:not([hidden])",
+    /** What the main button has to say for itself. */
+    state: () => {
+      if (document.querySelector(".leanings [role=alert], .leanings.is-asleep button")) return "failed";
+      if (!document.querySelector(".lean")) return "loading";
+      const busy = document.querySelector(".is-on, .is-fresh") || /waking/.test(document.querySelector(".say .go").textContent);
+      return busy ? "writing" : document.querySelector(".say .go").disabled ? "stuck" : "ready";
+    },
+    bars: ".sky button, .say button, .say input",
+    boxes: ".sky, .say, .band, .moment-do",
+    poem: () => ({
+      text: [...document.querySelectorAll(".cloth button.sq")].map((e) => e.ariaLabel).join(" "),
+      note: document.querySelector(".memory")?.ariaLabel,
+    }),
+  },
+  loom: {
+    path: "loom.html",
+    ready: ".sampler-compact .btn-primary:not([disabled])",
+    start: ".starter-chip",
+    write: ".sampler-compact .btn-primary",
+    targets:
+      "button, input, textarea, [role=button], [role=option], .take-card, .tok-interactive, .hairline-seam, .spine-body, .drawer-item, .drawer-backdrop, .palette-backdrop, .horizon-overlay-backdrop, svg g[style*=cursor], svg g[class*=node]",
+    drag: "input[type=range], .takes-resizer, .panel-resizer, .loom-scroll, svg",
+    open: ".drawer-backdrop, .palette-backdrop, .horizon-overlay-backdrop, .ctx-menu, .theme-menu, [role=dialog]",
+    state: () => {
+      const b = document.querySelector(".sampler-compact .btn-primary, .sampler-compact .btn-danger");
+      if (b.className.includes("danger")) return "writing";
+      return !b.disabled ? "ready" : { "Loading…": "loading", "No model": "failed" }[b.textContent.trim()] ?? "stuck";
+    },
+    bars: ".topbar button, .loom-whisper-bar button, .sampler-compact button, .is-invite button, .mobile-nav-bar button",
+    boxes: ".topbar, .loom-whisper-bar, .takes-header, .sampler-compact, .sampler-advanced",
+    home: '.synth-mode-btn:visible:has-text("Write"), .mobile-nav-btn:visible:has-text("Write")',
+    poem: () => {
+      const spine = document.querySelector(".loom-spine")?.cloneNode(true);
+      spine?.querySelectorAll("rt, .hairline-seam, .spine-seam-bar, .how-it-works, .editor-starters, .editor-hint, button, svg").forEach((e) => e.remove());
+      return { title: document.querySelector(".tree-picker-title")?.textContent, text: spine?.textContent.replace(/\s/g, "") };
+    },
+  },
+};
+const P = PAGES[process.env.PAGE ?? "duet"];
+const APP = new URL(P.path, process.env.APP ?? "http://localhost:3840/").href;
 const [firstSeed = 1, seeds = 8, length = 60] = process.argv.slice(2).map(Number);
 const WIDTHS = [320, 360, 390, 600, 719, 720, 960, 1100, 1360, 1920];
 const HEIGHTS = [480, 640, 844, 900];
@@ -103,8 +153,6 @@ function breakable(seed) {
 }
 
 /** Everything a pointer can reach now, in a fixed order. */
-const TARGETS =
-  "button, input, textarea, [role=button], [role=option], .take-card, .tok-interactive, .hairline-seam, .spine-body, .drawer-item, .drawer-backdrop, .palette-backdrop, .horizon-overlay-backdrop, svg g[style*=cursor], svg g[class*=node]";
 const reach = ([selector, at]) => {
   const free = [...document.querySelectorAll(selector)].flatMap((el) => {
     const b = el.getBoundingClientRect();
@@ -148,17 +196,17 @@ class Session {
       this.problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`);
     });
     await this.page.goto(APP);
-    await this.page.waitForSelector(".sampler-compact .btn-primary:not([disabled])");
+    await this.page.waitForSelector(P.ready);
   }
 
   async play(action) {
     const { page } = this;
     done[action.do] = (done[action.do] ?? 0) + 1;
-    const target = (at, selector = TARGETS) => page.evaluate(reach, [selector, at]);
+    const target = (at, selector = P.targets) => page.evaluate(reach, [selector, at]);
     let t;
     switch (action.do) {
       case "start":
-        t = await target(action.at, ".starter-chip");
+        t = await target(action.at, P.start);
         if (t) await page.mouse.click(t.x, t.y);
         break;
       case "click":
@@ -171,7 +219,7 @@ class Session {
         }
         break;
       case "drag":
-        t = await target(action.at, "input[type=range], .takes-resizer, .panel-resizer, .loom-scroll, svg");
+        t = await target(action.at, P.drag);
         if (!t) break;
         await page.mouse.move(t.x, t.y);
         await page.mouse.down();
@@ -192,7 +240,7 @@ class Session {
         if (action.fault === "settings") {
           await page.evaluate(() => (window.name = "settings"));
           await this.reload(null);
-        } else if ((t = await target(0, ".sampler-compact .btn-primary"))) await page.mouse.click(t.x, t.y);
+        } else if ((t = await target(0, P.write))) await page.mouse.click(t.x, t.y);
         break;
       case "reload":
         await this.reload(action.fault);
@@ -220,7 +268,7 @@ class Session {
     this.faulty = Boolean(fault);
     if (fault) await this.page.evaluate(() => caches.keys().then((all) => Promise.all(all.map((k) => caches.delete(k)))));
     await this.page.reload();
-    await this.page.waitForSelector(fault ? ".sampler-compact .btn-primary" : ".sampler-compact .btn-primary:not([disabled])");
+    await this.page.waitForSelector(fault ? P.write : P.ready);
   }
 
   /** The faults end and the user stops. From here on nothing may be stuck, lost or out of place. */
@@ -238,16 +286,13 @@ class Session {
     // Escape leads out of everything.
     for (let i = 0; i < 8; i++) await page.keyboard.press("Escape");
     await page.waitForTimeout(150);
-    const open = await page.evaluate(() =>
-      [...document.querySelectorAll(".drawer-backdrop, .palette-backdrop, .horizon-overlay-backdrop, .ctx-menu, .theme-menu, [role=dialog]")].map((e) => e.className)
-    );
+    const open = await page.evaluate((all) => [...document.querySelectorAll(all)].map((e) => e.className), P.open);
     assert.deepEqual(open, [], "Escape does not close it");
 
     // The model is ready, or a visible Retry makes it so.
-    const main = page.locator(".sampler-compact .btn-primary, .sampler-compact .btn-danger");
-    const state = () => main.first().evaluate((b) => (b.className.includes("danger") ? "writing" : b.disabled ? b.textContent.trim() : "ready"));
-    for (let i = 0; i < 100 && ["writing", "Loading…"].includes(await state()); i++) await page.waitForTimeout(100);
-    if ((await state()) === "No model") {
+    const state = () => page.evaluate(P.state);
+    for (let i = 0; i < 100 && ["writing", "loading"].includes(await state()); i++) await page.waitForTimeout(100);
+    if ((await state()) === "failed") {
       const retry = page.locator('button:visible:has-text("Retry"), button:visible:has-text("Try again")').first();
       assert.ok(await retry.count(), "no model and no way to try again");
       await retry.click();
@@ -257,22 +302,23 @@ class Session {
     this.faulty = false;
 
     // Everything is within the window, and nothing covers the main controls.
-    const layout = await page.evaluate(() => {
+    const layout = await page.evaluate(({ bars, boxes }) => {
+      scrollTo(0, 0);
       const wide = document.documentElement.scrollWidth - innerWidth;
-      const bars = ".topbar button, .loom-whisper-bar button, .sampler-compact button, .is-invite button, .mobile-nav-bar button";
       const bad = [...document.querySelectorAll(bars)].flatMap((b) => {
+        b.scrollIntoView({ block: "nearest" });
         const r = b.getBoundingClientRect();
         if (!r.width || !r.height || getComputedStyle(b).visibility === "hidden") return [];
         const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         const name = `${b.className} “${b.textContent.trim().slice(0, 20)}”`;
         if (r.right > innerWidth + 1 || r.left < -1) return [`outside: ${name}`];
-        return top && (b.contains(top) || top.closest(".toast, .banner, [class*=banner], [class*=toast]")) ? [] : [`covered by ${top?.className}: ${name}`];
+        return top && (b.contains(top) || top.closest(".notice, .toast, .banner, [class*=banner], [class*=toast]")) ? [] : [`covered by ${top?.className}: ${name}`];
       });
-      for (const box of document.querySelectorAll(".topbar, .loom-whisper-bar, .takes-header, .sampler-compact, .sampler-advanced")) {
+      for (const box of document.querySelectorAll(boxes)) {
         if (box.scrollWidth > box.clientWidth + 1) bad.push(`cut off: ${box.className}`);
       }
       return { wide, bad, size: `${innerWidth}x${innerHeight}` };
-    });
+    }, { bars: P.bars, boxes: P.boxes });
     assert.ok(layout.wide <= 0 && layout.bad.length === 0, `layout: ${JSON.stringify(layout)}`);
 
     // Tab moves on.
@@ -286,13 +332,8 @@ class Session {
     await page.keyboard.press("Escape");
 
     // What is shown is what is stored, and a new visit shows it again.
-    const write = page.locator('.synth-mode-btn:visible:has-text("Write"), .mobile-nav-btn:visible:has-text("Write")').first();
-    await write.click();
-    const poem = () => page.evaluate(() => {
-      const spine = document.querySelector(".loom-spine")?.cloneNode(true);
-      spine?.querySelectorAll("rt, .hairline-seam, .spine-seam-bar, .how-it-works, .editor-starters, .editor-hint, button, svg").forEach((e) => e.remove());
-      return { title: document.querySelector(".tree-picker-title")?.textContent, text: spine?.textContent.replace(/\s/g, "") };
-    });
+    if (P.home) await page.locator(P.home).first().click();
+    const poem = () => page.evaluate(P.poem);
     await page.evaluate(() => document.activeElement?.blur());
     const editing = await page.locator(".inline-textarea").count();
     if (editing) return; // a draft is open: closing it is up to the user

@@ -29,6 +29,9 @@ export type StopMode = "natural" | "fork" | "exact";
 export interface SamplerConfig {
   n: number;
   maxTokens: number;
+  /** In "natural": how many characters to write before the end of a line may end it all.
+   *  With this set, the end of a poem ends it after two. */
+  minTokens?: number;
   stopMode: StopMode;
   temperature: number;
   topP: number;

@@ -62,6 +62,47 @@ export function collectSubtreeIds(tree: LoomTree, nodeId: string): string[] {
   return [...out];
 }
 
+/**
+ * A document saved while a branch was being written has nothing writing it any more. Odds that
+ * belong to another text than the turn's are dropped, or they would be shown in its place.
+ */
+export function settled(tree: LoomTree): LoomTree {
+  const repaired: Record<string, LoomNode> = {};
+  for (const [id, n] of Object.entries(tree.nodes)) {
+    const fits = n.tokens.length === 0 || n.tokens.map((t) => t.text).join("") === n.text;
+    if (fits && !n.meta?.streaming) continue;
+    repaired[id] = { ...n, tokens: fits ? n.tokens : [], meta: { ...n.meta, streaming: false } };
+  }
+  return Object.keys(repaired).length ? { ...tree, nodes: { ...tree.nodes, ...repaired } } : tree;
+}
+
+/** Cut a turn in two before its character number `at`; everything after moves to a child. */
+export function splitNode(tree: LoomTree, nodeId: string, at: number): LoomTree {
+  const target = tree.nodes[nodeId];
+  const chars = Array.from(target.text);
+  const rest: LoomNode = {
+    ...target,
+    id: makeNodeId(),
+    parentId: nodeId,
+    text: chars.slice(at).join(""),
+    tokens: target.tokens.slice(at),
+  };
+  const nodes: Record<string, LoomNode> = {
+    ...tree.nodes,
+    [rest.id]: rest,
+    [nodeId]: {
+      ...target,
+      text: chars.slice(0, at).join(""),
+      tokens: target.tokens.slice(0, at),
+      children: [rest.id],
+      collapsed: false,
+      bookmarked: false,
+    },
+  };
+  for (const cid of target.children) if (nodes[cid]) nodes[cid] = { ...nodes[cid], parentId: rest.id };
+  return { ...tree, nodes };
+}
+
 /** Length in characters, which is also length in tokens. */
 export function charCount(text: string): number {
   let n = 0;
