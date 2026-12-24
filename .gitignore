@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# The weights come from Hugging Face and carry no licence; do not redistribute them.
+public/model/
