@@ -27,9 +27,9 @@ export interface Backend {
   read(count: number): void;
   /** Odds after each of `jobs`, which must have been read. `shifts` is added to copy scores. */
   odds(count: number, shifts: readonly number[]): Distribution[];
-  /** Math.exp of every number. The result is overwritten by the next call. */
+  /** Math.exp of numbers that are not above 0. The result is overwritten by the next call. */
   exp(xs: Float64Array): Float64Array;
-  /** Math.log of every number. The result is overwritten by the next call. */
+  /** Math.log of probabilities. The result is overwritten by the next call. */
   log(xs: Float64Array): Float64Array;
   entropyBits(p: Float64Array): number;
 }

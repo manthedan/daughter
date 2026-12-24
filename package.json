@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "model": "node scripts/model.mjs",
+    "kernel": "node scripts/kernel.mjs",
     "test": "node --test test/*.test.ts",
     "bench": "node bench/run.ts"
   },

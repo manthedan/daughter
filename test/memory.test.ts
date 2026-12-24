@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Context, Daughter } from "../src/engine/daughter.ts";
 import { generator } from "../src/engine/sampling.ts";
-import { freshModel, plain, skip, vocab } from "./model.ts";
+import { freshModel, plain, simd, skip, vocab } from "./model.ts";
 
 const rand = generator(2026);
 const below = (n: number) => Math.floor(rand() * n);
@@ -11,16 +11,17 @@ const text = (length: number) => Array.from({ length }, () => below(vocab.length
 
 /** What a model that has never read anything else says about the same window. */
 function alone(ctx: Context, copy: number) {
-  const other = freshModel().read(ctx.ids());
+  const other = freshModel(simd).read(ctx.ids());
   return other.next(copy);
 }
 
-test("answers do not depend on what was read before, or on how little fits in memory", { skip }, () => {
+for (const [name, create] of Object.entries({ plain, simd }))
+test(`answers do not depend on what was read before, or on how little fits in memory (${name})`, { skip }, () => {
   // 128 slots is a single full window: nearly everything is forgotten all the time.
   for (const slots of [128, 200, 700]) {
     let reads = 0;
     const model: Daughter = freshModel((...args) => {
-      const backend = plain(...args);
+      const backend = create(...args);
       const read = backend.read.bind(backend);
       backend.read = (count) => (reads++, read(count));
       return backend;
