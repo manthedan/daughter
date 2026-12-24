@@ -1,6 +1,6 @@
 {
-  "name": "Mo 墨",
-  "short_name": "Mo",
+  "name": "Daughter 女兒",
+  "short_name": "Daughter",
   "description": "Write branching Chinese poems with a very small language model.",
   "start_url": ".",
   "display": "standalone",

@@ -15,6 +15,8 @@ let opening: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    // The app was called Mo at first. The database and the settings keep that name, so that
+    // nobody's poems disappear.
     const req = indexedDB.open("mo", 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore("trees", { keyPath: "id" });

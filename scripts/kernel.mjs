@@ -43,7 +43,7 @@ function withoutStart(wasm) {
   return Buffer.concat(kept);
 }
 
-const dir = mkdtempSync(join(tmpdir(), "mo-kernel-"));
+const dir = mkdtempSync(join(tmpdir(), "daughter-kernel-"));
 try {
   const wasm = join(dir, "kernel.wasm");
   execFileSync(

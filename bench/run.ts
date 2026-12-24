@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const rounds = Number(process.argv[2] ?? 10);
 const ref = process.argv[3] ?? "main";
 const here = fileURLToPath(new URL("..", import.meta.url));
-const old = mkdtempSync(join(tmpdir(), "mo-baseline-"));
+const old = mkdtempSync(join(tmpdir(), "daughter-baseline-"));
 execFileSync("sh", ["-c", `git -C "$1" archive "$2" src package.json | tar -xf - -C "$3"`, "sh", here, ref, old]);
 
 type Pass = { total: number; byOp: Record<string, number>; requests: number[]; control: number };

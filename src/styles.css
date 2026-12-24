@@ -1,17 +1,17 @@
 /* ==========================================================================
-   Mo — from Inky's stylesheet: six themes and a responsive layout
+   Daughter — from Inky's stylesheet: six themes and a responsive layout
    Light: Braun, Paper, HyperCard · Dark: Blueprint, Phosphor, NERV
    ========================================================================== */
 
 /* The 383 characters the model writes, cut from Noto Serif TC and Noto Sans TC (OFL). */
 @font-face {
-  font-family: "Mo Serif";
-  src: url("./fonts/mo-serif-tc.woff2") format("woff2");
+  font-family: "Daughter Serif";
+  src: url("./fonts/daughter-serif-tc.woff2") format("woff2");
   font-display: swap;
 }
 @font-face {
-  font-family: "Mo Sans";
-  src: url("./fonts/mo-sans-tc.woff2") format("woff2");
+  font-family: "Daughter Sans";
+  src: url("./fonts/daughter-sans-tc.woff2") format("woff2");
   font-display: swap;
 }
 
@@ -80,12 +80,12 @@
   --violet-soft: var(--sig-copy-soft);
   --rose: var(--sig-low);
 
-  --font-ui: "Barlow", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
-  --font-hud: "Barlow Condensed", "Barlow", "Mo Sans", sans-serif;
-  --font-serif: "Newsreader", "Iowan Old Style", Georgia, "Mo Serif", serif;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Mo Sans", monospace;
+  --font-ui: "Barlow", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
+  --font-hud: "Barlow Condensed", "Barlow", "Daughter Sans", sans-serif;
+  --font-serif: "Newsreader", "Iowan Old Style", Georgia, "Daughter Serif", serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Daughter Sans", monospace;
   /* NERV MAGI HUD: squared technical Barlow prose + Barlow Condensed HUD chrome */
-  --font-prose: "Barlow", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
+  --font-prose: "Barlow", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
   --prose-size: 16.5px;
   --prose-lh: 1.68;
   --prose-tracking: 0.004em;
@@ -145,8 +145,8 @@
   --shadow-pop: 0 14px 36px rgba(58, 42, 24, 0.13);
   --scrollbar: rgba(58, 42, 24, 0.16);
   --scrollbar-hover: rgba(58, 42, 24, 0.3);
-  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
-  --font-prose: "Newsreader", "Iowan Old Style", Georgia, "Mo Serif", serif;
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
+  --font-prose: "Newsreader", "Iowan Old Style", Georgia, "Daughter Serif", serif;
   --prose-size: 20.5px;
   --prose-lh: 1.88;
   --prose-tracking: -0.004em;
@@ -206,8 +206,8 @@
   --shadow-pop: 0 12px 32px rgba(18, 18, 16, 0.22);
   --scrollbar: rgba(18, 18, 16, 0.24);
   --scrollbar-hover: rgba(18, 18, 16, 0.42);
-  --font-ui: "IBM Plex Sans", "Helvetica Neue", -apple-system, "Mo Sans", sans-serif;
-  --font-prose: "IBM Plex Sans", "Helvetica Neue", -apple-system, "Mo Sans", sans-serif;
+  --font-ui: "IBM Plex Sans", "Helvetica Neue", -apple-system, "Daughter Sans", sans-serif;
+  --font-prose: "IBM Plex Sans", "Helvetica Neue", -apple-system, "Daughter Sans", sans-serif;
   --prose-size: 16.5px;
   --prose-lh: 1.7;
   --prose-tracking: -0.01em;
@@ -267,9 +267,9 @@
   --shadow-pop: 3px 3px 0 #000000;
   --scrollbar: #000000;
   --scrollbar-hover: #000000;
-  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
-  --font-mono: "Courier Prime", "Courier New", ui-monospace, "Mo Sans", monospace;
-  --font-prose: "Courier Prime", "Courier New", ui-monospace, "Mo Sans", monospace;
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
+  --font-mono: "Courier Prime", "Courier New", ui-monospace, "Daughter Sans", monospace;
+  --font-prose: "Courier Prime", "Courier New", ui-monospace, "Daughter Sans", monospace;
   --prose-size: 15.5px;
   --prose-lh: 1.66;
   --prose-tracking: -0.01em;
@@ -329,9 +329,9 @@
   --shadow-pop: 0 18px 44px rgba(2, 10, 24, 0.78);
   --scrollbar: rgba(186, 230, 253, 0.26);
   --scrollbar-hover: rgba(186, 230, 253, 0.48);
-  --font-ui: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "Mo Sans", monospace;
-  --font-prose: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Mo Sans", sans-serif;
+  --font-ui: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Daughter Sans", monospace;
+  --font-prose: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Daughter Sans", sans-serif;
   --prose-size: 16.5px;
   --prose-lh: 1.72;
   --prose-tracking: -0.005em;
@@ -391,9 +391,9 @@
   --shadow-pop: 0 18px 48px rgba(0, 0, 0, 0.9);
   --scrollbar: rgba(77, 255, 148, 0.26);
   --scrollbar-hover: rgba(77, 255, 148, 0.48);
-  --font-ui: "JetBrains Mono", "SF Mono", ui-monospace, "Mo Sans", monospace;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Mo Sans", monospace;
-  --font-prose: "JetBrains Mono", "SF Mono", ui-monospace, "Mo Sans", monospace;
+  --font-ui: "JetBrains Mono", "SF Mono", ui-monospace, "Daughter Sans", monospace;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Daughter Sans", monospace;
+  --font-prose: "JetBrains Mono", "SF Mono", ui-monospace, "Daughter Sans", monospace;
   --prose-size: 14px;
   --prose-lh: 1.76;
   --prose-tracking: 0em;

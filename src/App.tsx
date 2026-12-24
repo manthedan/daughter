@@ -251,7 +251,7 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.title = tree?.title ? `${tree.title} — Mo 墨` : "Mo 墨";
+    document.title = tree?.title ? `${tree.title} — Daughter 女兒` : "Daughter 女兒";
   }, [tree?.title]);
 
   useEffect(() => {
@@ -1458,7 +1458,7 @@ export default function App() {
               style={{ backgroundColor: statusColor }}
             />
             <span className="brand-name">
-              Mo <span lang="zh-Hant">墨</span>
+              Daughter <span lang="zh-Hant">女兒</span>
             </span>
           </div>
 

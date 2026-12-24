@@ -1,10 +1,12 @@
-# Mo 墨
+# Daughter 女兒
 
-A branching writing app for [Daughter (EIM1)](https://huggingface.co/Sauers/daughter-eim1), a very small model that writes Chinese poetry one character at a time. It is [Inky](https://github.com/deepfates/inky) rebuilt around that model.
+A branching writing app for the model of the same name, [Daughter (EIM1)](https://huggingface.co/Sauers/daughter-eim1), a very small one that writes Chinese poetry one character at a time. It is [Inky](https://github.com/deepfates/inky) rebuilt around that model, and not connected with the people who made the model.
+
+女兒 means *daughter*. The model knows both characters.
 
 You write an opening, get several continuations at once, click any character to see what the model nearly wrote, and keep every version in a tree. You do not need to read Chinese: each character can carry its English meaning or its pinyin.
 
-**Try it: <https://mo-poems.netlify.app>**
+**Try it: <https://daughter-poems.netlify.app>**
 
 ![Four branches from one opening](docs/write.png)
 
@@ -46,7 +48,7 @@ In a blind comparison, two AI readers also preferred the default. Under *Setting
 
 ## How it differs from Inky
 
-| Inky | Mo |
+| Inky | This app |
 |---|---|
 | Inkling, 18 GB, in a Python server | Daughter, 2.6 MB, in the browser |
 | Words | Single characters, with meanings or pinyin above |
