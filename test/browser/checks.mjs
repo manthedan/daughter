@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const APP = process.env.APP ?? "http://localhost:3840/";
+const APP = process.env.APP ?? "http://localhost:3840/loom.html";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 let failed = 0;
 

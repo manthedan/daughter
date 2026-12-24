@@ -1248,6 +1248,7 @@ export default function App() {
       { id: "hoist", label: hoistRootId ? "Show Full Tree" : "Focus Current Subtree", shortcut: "H", action: () => tree && handleToggleHoist(tree.activeNodeId) },
       { id: "bookmark", label: "Toggle Bookmark", shortcut: "K", action: () => tree && handleToggleBookmark(tree.activeNodeId) },
       { id: "prune-empty", label: "Remove Empty Branches", action: () => handlePruneEmpty() },
+      { id: "duet", label: "Sing With Her, Line by Line", hint: "The other page, with the same poems", action: () => location.assign("./") },
       { id: "open-drawer", label: "Documents / New Document…", action: () => setShowTreeDrawer(true) },
       {
         id: "rename-doc",
@@ -1287,7 +1288,7 @@ export default function App() {
       {/* Calm, Self-Explanatory Top Bar */}
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand" title={statusTooltip}>
+          <a className="brand" href="./" title={`Sing with her, line by line. (${statusTooltip})`}>
             <span
               className={`status-indicator ${status?.status === "loading" ? "pulsing" : ""}`}
               style={{ backgroundColor: statusColor }}
@@ -1295,7 +1296,7 @@ export default function App() {
             <span className="brand-name">
               Daughter <span lang="zh-Hant">女兒</span>
             </span>
-          </div>
+          </a>
 
           <button
             className="tree-picker-btn"
@@ -1865,6 +1866,7 @@ export default function App() {
                 );
               })}
             </div>
+            <a className="drawer-duet" href="./">Sing with her, line by line: the same poems on one scroll</a>
           </div>
         </div>
       )}

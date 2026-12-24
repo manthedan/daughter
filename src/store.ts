@@ -2,8 +2,8 @@
  * Documents, kept in this browser's IndexedDB. Each node is its own record, so saving after
  * an edit writes only what changed.
  */
-import type { LoomNode, LoomTree, TreeSummary } from "./types";
-import { getLineageText } from "./utils/tree";
+import type { LoomNode, LoomTree, TreeSummary } from "./types.ts";
+import { getLineageText } from "./utils/tree.ts";
 
 type TreeRecord = TreeSummary & { rootId: string; activeNodeId: string; rev?: number };
 type NodeRecord = { treeId: string; id: string; node: LoomNode };

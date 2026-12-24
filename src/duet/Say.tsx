@@ -2,7 +2,8 @@ import React, { useEffect, useId, useMemo, useState } from "react";
 import { readSentence } from "../lang/english";
 import { fitToVocabulary } from "../lang/fit";
 import { GLOSSES, searchGlosses, isHan } from "../lang/gloss";
-import { searchSayings, wordForWord } from "../lang/phrases";
+import { wordForWord } from "../lang/chinese";
+import { searchSayings } from "../lang/phrases";
 import { isComposing } from "../utils/platform";
 
 /** Something that can be sung in answer to what was typed. */

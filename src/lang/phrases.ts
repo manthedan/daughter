@@ -158,10 +158,10 @@ export const SAYABLE: readonly Saying[] = [
 ];
 
 const COMMON = new Set("a an the is are am was were be been do does did to of in on at it its it's and or so that this i me my you your we us our will would can could with for have has had not".split(" "));
-const words = (s: string) =>
+export const words = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "").split(/[^a-z]+/).filter(Boolean);
-/** love, loves, loved, loving and so on count as one. */
-const stem = (w: string) => (w.length < 4 ? w : w.replace(/(ing|ed|es|s|e)$/, "").replace(/(.)\1$/, "$1"));
+/** love, loves, loved, loving and so on count as one. The -ing of "sing" is no ending: a vowel has to be left. */
+export const stem = (w: string) => (w.length < 4 ? w : w.replace(/^(.*?[aeiouy].*?)(ing|ed|es|s|e)$/, "$1").replace(/(.)\1$/, "$1"));
 
 const indexed = SAYABLE.map((saying) => ({ saying, words: words(`${saying.en} ${saying.also}`).map((w) => ({ w, stem: stem(w) })) }));
 const spread = new Map<string, number>();
@@ -191,45 +191,4 @@ export function searchSayings(query: string, limit = 5): Saying[] {
     return [{ saying, score: score / most - Math.max(0, words(saying.en).length - asked.length) * 0.02 }];
   });
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.saying);
-}
-
-/** English words that mean more than one character, or whose gloss puts another one first. */
-const PLAIN: Record<string, string> = Object.fromEntries(
-  `i 我|me 我|my 我|mine 我|myself 我|you 你|your 你|yours 你|yourself 你|we 我們|us 我們|our 我們|he 他|him 他|his 他|she 她|her 她
-they 他們|them 他們|their 他們|am 是|is 是|are 是|was 是|were 是|not 不|no 不|dont 不|never 不|without 無|and 和|but 而|or 還是|if 若|in 在|on 在|at 在
-from 從|to 到|with 和|for 為|like 如|as 如|who 誰|what 什麼|where 哪裏|when 何時|why 為什麼|how 怎麼|which 哪|this 這|that 那|here 這裏|there 那裏
-now 今|today 今日|tonight 今夜|tomorrow 明日|yesterday 昨日|night 夜|day 日|morning 早|evening 晚|year 年|years 年|time 時候|always 永|forever 永久|again 再|still 還
-mother 娘|mom 娘|mum 娘|mama 娘|mommy 娘|daughter 女兒|girl 女兒|child 兒|sister 妹妹|friend 知音|lover 情人|home 家|house 家|name 名字|names 名字|person 人|people 人|cat 貓|butterfly 蝶|firefly 螢
-love 愛|loves 愛|loved 愛|want 要|need 要|know 知道|think 想|miss 想念|remember 記得|forget 忘|forgot 忘了|forgotten 忘了|say 說|said 說|tell 告訴|speak 說話|talk 說話|ask 問|answer 答|sing 唱|sang 唱|song 歌|songs 歌|hear 聽見|heard 聽見|listen 聽
-see 看見|look 看|come 來|came 來|go 去|went 去|gone 去了|return 回來|stay 留|wait 等|sleep 睡|wake 醒|dream 夢|dreams 夢|write 寫|read 念|word 字|words 字|poem 詩|poems 詩|poetry 詩|give 給|gave 給|live 生|life 一生|alive 在|die 終|death 終|dead 終
-happy 歡喜|joy 歡喜|sad 心疼|lonely 寂|alone 一個人|afraid 怕|scared 怕|heart 心|soul 魂|tears 淚|cry 淚|good 好|beautiful 美|pretty 美|old 老|young 小|small 小|little 小|tiny 小|big 長|far 遠|cold 冷|warm 暖|bright 明|dark 夜|white 白|red 紅|green 青|blue 藍|yellow 黃
-sun 日|moon 月|moonlight 月光|star 星|stars 星星|sky 天|cloud 雲|clouds 雲|rain 雨|snow 雪|wind 風|spring 春天|summer 夏天|autumn 秋天|fall 秋天|winter 冬天|flower 花|flowers 花|blossom 花|tree 樹|river 江|sea 潮|ocean 潮|water 水|mountain 山|road 路|way 路|light 光|shadow 影
-bought 買|sold 賣|wrote 寫|slept 睡|woke 醒|flew 飛|fell 落|grew 長|left 離|met 相逢|kept 留|became 成|began 初|begin 初|lost 忘|wine 酒|door 門|window 窗|lamp 燈|letter 信|paper 紙|one 一|two 兩|three 三|many 多少|much 多少|all 都|every 每|only 只|very 很|too 也|also 也|yes 好|please 吧|hello 你好|hi 你好|thanks 謝謝|thank 謝謝|goodbye 再見|bye 再見|sorry 我怕`
-    .split(/[|\n]/)
-    .map((entry) => entry.split(" ") as [string, string])
-);
-const EMPTY = new Set("a an the of s do does did be been being will would shall have has had can could may might just so it its about away".split(" "));
-
-export interface WordForWord {
-  zh: string;
-  /** The words she has nothing for. */
-  missing: string[];
-}
-
-/** One character or two for each English word. It is no grammar, but she is not strict either. */
-export function wordForWord(query: string): WordForWord {
-  const missing: string[] = [];
-  let zh = "";
-  for (const w of words(query)) {
-    if (EMPTY.has(w)) continue;
-    const st = stem(w);
-    const found =
-      PLAIN[w] ??
-      GLOSSES.find((g) => g.pinyin && words(g.short).some((x) => x === w || stem(x) === st))?.char ??
-      GLOSSES.find((g) => g.pinyin && words(g.meaning).some((x) => x === w || stem(x) === st))?.char;
-    if (found) zh += found;
-    else if (!missing.includes(w)) missing.push(w);
-  }
-  if (zh) zh += query.trim().endsWith("?") ? "？" : "。";
-  return { zh, missing };
 }

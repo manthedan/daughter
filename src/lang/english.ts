@@ -20,7 +20,7 @@ for (const [zh, en] of entries(`
 你來了嗎 are you here?|來了嗎 here yet?|我來了嗎 am I here?|來了沒有 here yet?|我來了沒有 am I here yet?|唱了沒有 has it been sung?|我唱了沒有 have I sung?|月兒來了 the moon is here
 來得及 there is still time|我來的 I came|你來的 you came|我來的了 I came|我來的嗎 did I come?|你來的嗎 did you come?|你來的那年 the year you came|我來的那年 the year I came
 誰 who|還是誰 who still?|是誰 who is it?|你是誰 who are you?|我是誰 who am I?|誰來 who comes?|誰來愛我 who comes to love me?|誰來愛你 who comes to love you?
-還沒有 not yet|還沒有人 no one yet|沒有人 no one|還不愛 no love yet|也不愛 no love either|也不愛你 don't love you either|我也不愛你 I don't love you either|我還你嗎 do I give it back to you?
+生日 birthday|你在想什麼 what are you thinking?|我在想 I am thinking|你在想 you are thinking|我在想你 I am thinking of you|我在流淚 I am weeping|你在流淚 you are weeping|你在流淚嗎 are you weeping?|為什麼你在流淚 why are you weeping?|我心疼 my heart aches|心疼 heartache|疼嗎 does it hurt?|流淚 weep|不流淚 don't weep|你流淚 you weep|我流淚 I weep|為什麼你流淚 why do you weep?|我沒有名字 I have no name|你沒有名字 you have no name|沒有人在這裏 no one is here|你從哪裏來 where do you come from?|你是什麼 what are you?|生日歡喜 happy birthday|回家 go home|這是愛嗎 is this love?|這是夢嗎 is this a dream?|還沒有 not yet|還沒有人 no one yet|沒有人 no one|還不愛 no love yet|也不愛 no love either|也不愛你 don't love you either|我也不愛你 I don't love you either|我還你嗎 do I give it back to you?
 來得及 there is still time|來得及嗎 is there still time?|來不及 there is no time left|我來得及 I'm in time|我來得及嗎 am I in time?|你來得及嗎 will you be in time?|不得及 too late|聽得及嗎 is there time to hear it?
 知音 one who knows my song|我知音 one who knows my song|我也知音 I know your song too|知音聲 the voice of one who knows my song|誰知音 who knows my song?
 一點 a little|一點一點 little by little|點點 dot by dot|一點一月 a little, and a month|一片 one petal|一片一片 petal by petal|一句 one line|一句一句 line by line|一枝 one branch|一朵 one flower|一朵花 one flower|兩朵花 two flowers|一聲 one sound|一聲一聲 sound after sound|一答 one answer|一候一答 one waits, one answers|答 an answer|候 waiting|答兒 an answer|初 the beginning|一個 one|一個字 one word|一字 one word|一名 one name|一影 one shadow|一夢 one dream|一忘 one forgetting|一次 once|一次來 come once|一生一夢 one life, one dream|一寸 one inch|一寸金 an inch of gold|一寸年 an inch of a year|一樣 the same|一樣一樣 the same, the same|一樣的 the same|一年一樣 every year the same|兩 two|一 one|一個名字 one name|一月一影 one moon, one shadow|一盞燈 one lamp
@@ -462,6 +462,15 @@ export function readPhrase(s: string): Reading {
 }
 
 function understand(s: string): Reading | null {
+  const thing = BOOK.has(s) ? null : /^(.+)是什麼$/.exec(s);
+  const named = thing && nouns(thing[1]).find((n) => n.length === thing[1].length);
+  if (named) return { text: `what ${named.be} ${named.s}?`, whole: true };
+  // "You sing what" is the question "do you sing" with a "what" in front of it.
+  const open = BOOK.has(s) ? null : /^(.+)(什麼|哪裏)$/.exec(s);
+  const asked = open && understand(`${open[1]}嗎`);
+  if (asked?.whole && /^(do|does|did|am|are|is|will|can|have|has) .*\?$/i.test(asked.text)) {
+    return { text: `${open![2] === "什麼" ? "what" : "where"} ${asked.text.replace(/ (it|here)\?$/, "?")}`, whole: true };
+  }
   const set = BOOK.get(s);
   if (set) return { text: set, whole: true };
   const time = whenever(s);

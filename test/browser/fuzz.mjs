@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
-const APP = process.env.APP ?? "http://localhost:3840/";
+const APP = process.env.APP ?? "http://localhost:3840/loom.html";
 const [firstSeed = 1, seeds = 8, length = 60] = process.argv.slice(2).map(Number);
 const WIDTHS = [320, 360, 390, 600, 719, 720, 960, 1100, 1360, 1920];
 const HEIGHTS = [480, 640, 844, 900];
