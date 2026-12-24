@@ -33,8 +33,9 @@ import {
   formatTokenVisible,
   probAccentColor,
 } from "../utils/tree";
-import { modKey } from "../utils/platform";
+import { CLICK, modKey } from "../utils/platform";
 import { readPref, writePref } from "../utils/prefs";
+import { writeLabel } from "./SamplerBar";
 import { PoemEditor } from "./PoemEditor";
 import { Glyph, PoemText } from "./PoemText";
 import { TokenHeatmapText } from "./TokenHeatmapText";
@@ -59,7 +60,10 @@ interface LoomColumnProps {
   isGenerating: boolean;
   streamingNodeIds: Set<string>;
   hoveredHorizon: HorizonItem | null;
-  nextDownTargetId: string | null;
+  /** The branch below that was opened or picked before, if any. */
+  visitedChildId: string | null;
+  /** How many branches the model writes at once. */
+  branchCount: number;
   syncedHoverId: string | null;
   onHoverNode: (nodeId: string | null) => void;
   lastGenStats: GenStats | null;
@@ -89,7 +93,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   isGenerating,
   streamingNodeIds,
   hoveredHorizon,
-  nextDownTargetId,
+  visitedChildId,
+  branchCount,
   syncedHoverId,
   onHoverNode,
   lastGenStats,
@@ -155,10 +160,10 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     const isNewTree = lastScrolledTreeRef.current !== tree.id;
     lastScrolledTreeRef.current = tree.id;
     const scrollToBottom = () => {
-      const target = Math.max(0, el.scrollHeight - el.clientHeight);
+      const target = isBlank ? 0 : Math.max(0, el.scrollHeight - el.clientHeight);
       const dist = Math.abs(target - el.scrollTop);
       el.scrollTo({
-        top: el.scrollHeight,
+        top: target,
         behavior: isNewTree || dist > 1200 ? "instant" : "smooth",
       });
     };
@@ -283,12 +288,12 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
 
   // Smoothly scroll the selected ↓ target branch into view when scrubbing ←/→ across >4 branches
   useEffect(() => {
-    if (!nextDownTargetId) return;
-    const el = takeCardRefs.current[nextDownTargetId];
+    if (!visitedChildId) return;
+    const el = takeCardRefs.current[visitedChildId];
     if (el) {
       el.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
     }
-  }, [nextDownTargetId]);
+  }, [visitedChildId]);
 
   useEffect(() => {
     setSparkHoverIdx(null);
@@ -375,6 +380,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     (c) => !streamingNodeIds.has(c.id) && c.tokens.length === 0 && c.text === ""
   ).length;
 
+  /** Nothing written yet, by anyone. */
+  const isBlank = Object.keys(tree.nodes).length === 1 && activeNode?.text === "";
+
   const activeTokens = activeNode?.tokens.length ? activeNode.tokens : (activeScores ?? []);
   const lastTok = activeTokens.length > 0 ? activeTokens[activeTokens.length - 1] : null;
   const caretColor = lastTok ? probAccentColor(lastTok.prob) : "var(--accent)";
@@ -401,21 +409,21 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             <button
               className="whisper-back-btn"
               onClick={() => onSelectNode(parentNode.id)}
-              title="Back to parent turn (↑)"
+              title="Back to where this branch began (↑)"
             >
-              <ArrowUp size={12} />
+              <ArrowUp size={12} /> <span>Back</span>
             </button>
           )}
           <span className="whisper-turn-label">
-            {lineage.length <= 1 ? "Start" : `Turn ${lineage.length - 1}`}
+            {lineage.length <= 1 ? "Start" : `Part ${lineage.length - 1}`}
           </span>
 
           {siblings.length > 1 && activeNode && (
-            <div className="sibling-pager" title="Switch between sibling versions of this turn (Shift+←/→)">
+            <div className="sibling-pager" title="The other branches from the same place (Shift+←/→)">
               <button
                 className="pager-arrow"
                 onClick={() => stepSibling(-1)}
-                title="Previous version of this turn"
+                title="Previous branch"
               >
                 <ChevronLeft size={12} />
               </button>
@@ -425,18 +433,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     key={sid}
                     className={`pager-dot ${sid === activeNode.id ? "active" : ""}`}
                     onClick={() => onSelectNode(sid)}
-                    title={`Version ${i + 1} of ${siblings.length}`}
+                    title={`Branch ${i + 1} of ${siblings.length}`}
                   />
                 ))}
               </div>
               <button
                 className="pager-arrow"
                 onClick={() => stepSibling(1)}
-                title="Next version of this turn"
+                title="Next branch"
               >
                 <ChevronRight size={12} />
               </button>
               <span className="pager-label">
+                <span className="pager-word">Branch </span>
                 {sibIdx + 1} of {siblings.length}
               </span>
             </div>
@@ -456,7 +465,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               sees the last {total - seenFrom} of {total}
             </span>
           )}
-          {lastGenStats &&
+          {lens !== "clean" &&
+            lastGenStats &&
             activeNode &&
             (lastGenStats.parentId === activeNode.id || lastGenStats.childIds.includes(activeNode.id)) && (
               <span className="whisper-stat whisper-speed">
@@ -497,7 +507,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             <button
               className={`btn-ghost btn-xs ${activeNode.bookmarked ? "is-bookmarked" : ""}`}
               onClick={() => onToggleBookmark(activeNode.id)}
-              title={activeNode.bookmarked ? "Remove bookmark (K)" : "Bookmark this turn (K)"}
+              title={activeNode.bookmarked ? "Remove bookmark (K)" : "Bookmark this part (K)"}
             >
               <Bookmark size={13} />
             </button>
@@ -591,7 +601,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 } ${serifFont ? "font-serif" : "font-mono"}`}
               >
                 <div className="swipe-peek-badge">
-                  Turn {lineage.length - 1} · {peekNeighborIdx + 1} of {siblings.length}
+                  Part {lineage.length - 1} · {peekNeighborIdx + 1} of {siblings.length}
                 </div>
                 <div className="swipe-peek-body" lang="zh-Hant">
                   {peekNeighborNode.text ? (
@@ -638,11 +648,18 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 >
                 {!isRoot && (
                   <span
-                    className={`hairline-seam ${isActive ? "active" : ""}`}
-                    onClick={() => onSelectNode(node.id)}
-                    title={`Jump to turn ${idx}${sibCount > 1 ? ` (${sibCount} branches)` : ""}`}
+                    className={`hairline-seam ${isActive ? "active" : ""} ${sibCount > 1 ? "is-branching" : ""}`}
+                    onClick={() => onSelectNode(sibCount > 1 ? node.parentId! : node.id)}
+                    title={sibCount > 1 ? `Show the ${sibCount} branches from here` : `Go to part ${idx}`}
                   >
-                    {sibCount > 1 ? `|${sibCount}` : "|"}
+                    {sibCount > 1 ? (
+                      <>
+                        <GitBranch size={10} />
+                        {sibCount}
+                      </>
+                    ) : (
+                      "|"
+                    )}
                   </span>
                 )}
 
@@ -652,10 +669,10 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     onChange={setEditDraft}
                     placeholder={
                       isRoot
-                        ? "Write an opening in Chinese, or leave this empty and let the model begin…"
+                        ? "Your first line, in Chinese. Leave it empty and the model begins…"
                         : "Write…"
                     }
-                    hint={`${modKey("↵")} save & branch · Esc cancel`}
+                    hint={`${modKey("↵")} save and write branches · Esc cancel`}
                     aid={aid}
                     className={serifFont ? "font-serif" : "font-mono"}
                     starters={isRoot}
@@ -666,17 +683,24 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     onSubmit={commitAndSprout}
                     onCancel={() => setEditingNodeId(null)}
                   >
-                    <button className="btn-ghost btn-sm" onClick={() => setEditingNodeId(null)}>
-                      <X size={12} /> Cancel
-                    </button>
+                    {!(isBlank && editDraft === "") && (
+                      <button className="btn-ghost btn-sm" onClick={() => setEditingNodeId(null)}>
+                        <X size={12} /> Cancel
+                      </button>
+                    )}
                     {!isRoot && (
                       <button className="btn-secondary btn-sm" onClick={() => commitEdit(true)}>
                         <GitBranch size={12} /> Save as branch
                       </button>
                     )}
-                    <button className="btn-primary btn-sm" onClick={() => commitEdit(editForks(node))}>
-                      <Check size={12} /> Save
-                    </button>
+                    {!(isBlank && editDraft === "") && (
+                      <button
+                        className={`${isBlank ? "btn-secondary" : "btn-primary"} btn-sm`}
+                        onClick={() => commitEdit(editForks(node))}
+                      >
+                        <Check size={12} /> Save
+                      </button>
+                    )}
                   </PoemEditor>
                 ) : (
                   <span
@@ -684,7 +708,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     onClick={!isActive ? () => onSelectNode(node.id) : undefined}
                     onDoubleClick={() => startEdit(node)}
                     title={
-                      isActive ? undefined : `Click to jump to ${isRoot ? "the start" : `turn ${idx}`} · double-click to edit`
+                      isActive ? undefined : `Go to ${isRoot ? "the start" : `part ${idx}`} · double-click to edit`
                     }
                   >
                     {isActive ? (
@@ -743,6 +767,15 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             </span>
           )}
 
+          {isBlank && editingNodeId === activeNode?.id && (
+            <ol className="how-it-works" lang="en">
+              <li>Begin with a line.</li>
+              <li>The model writes {branchCount === 1 ? "a way" : `${branchCount} ways`} to go on: the branches.</li>
+              <li>Pick the one you like. It joins your poem, and you go on from there.</li>
+              <li>The others are kept, so you can always go back and take another.</li>
+            </ol>
+          )}
+
           {/* Sibling switcher + quiet Edit / Add text controls */}
           {activeNode && editingNodeId !== activeNode.id && (
             <div className="spine-tail" lang="en">
@@ -767,11 +800,8 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               ) : (
                 <div className="spine-seam-bar">
                   <span className="seam-hint">
-                    {activeTokens.length > 0
-                      ? childrenNodes.length === 0
-                        ? `Press ${modKey("↵")} to branch · click any character for alternatives`
-                        : "Click any character for alternatives · double-click to edit"
-                      : `Press ${modKey("↵")} to branch${total === 0 ? " and let the model begin" : ""}`}
+                    {activeTokens.length > 0 && `${CLICK} a character to see what else it could have been`}
+                    {activeNode?.text.includes("~") && " · ~ begins a new poem"}
                   </span>
 
                   <div className="seam-quick-btns">
@@ -785,7 +815,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     <button
                       className="btn-ghost btn-xs"
                       onClick={() => startEdit(activeNode)}
-                      title="Edit this turn"
+                      title="Edit this part (or double-click it)"
                     >
                       Edit
                     </button>
@@ -798,6 +828,28 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Where the branches will be: the way on, and the way back */}
+      {childrenNodes.length === 0 && activeNode && editingNodeId !== activeNode.id && !showAppend && (
+        <div className="takes-dock is-invite">
+          <button className="write-on-btn" disabled={isGenerating} onClick={() => onSprout(activeNode.id)}>
+            <span>
+              <GitBranch size={14} /> {total === 0 ? "Nothing written yet" : "What comes next?"}
+            </span>
+            <small>
+              {writeLabel(branchCount)} {total === 0 ? "and let the model begin" : "to see how it could go on"}
+            </small>
+          </button>
+          {parentNode && siblings.length > 1 && (
+            <button className="write-on-btn is-back" onClick={() => onSelectNode(parentNode.id)}>
+              <span>
+                <ArrowUp size={14} /> See the {siblings.length === 2 ? "other branch" : `other ${siblings.length - 1} branches`}
+              </span>
+              <small>all are kept, and you can take another</small>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Predictable bottom-docked Branches region (never jumps on Lookahead hover) */}
       {childrenNodes.length > 0 && (
@@ -834,6 +886,11 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                 </button>
               )}
               {!branchesCollapsed && (
+                <span className="takes-how">
+                  {visitedChildId ? "All are kept. Pick another, or go on with yours." : "Pick one and it joins your poem."}
+                </span>
+              )}
+              {!branchesCollapsed && (
                 <span className="takes-mobile-pager">
                   {mobileCardIdx + 1} / {childrenNodes.length}
                 </span>
@@ -851,7 +908,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
               >
               {childrenNodes.map((child, idx) => {
                 const isStreaming = streamingNodeIds.has(child.id);
-                const isDownTarget = nextDownTargetId === child.id;
+                const isVisited = visitedChildId === child.id;
                 const isMapHovered = syncedHoverId === child.id;
                 const ent = avgNodeEntropy(child);
                 return (
@@ -863,7 +920,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                     className={[
                       "take-card",
                       isStreaming ? "is-streaming" : "",
-                      isDownTarget ? "is-down-target" : "",
+                      isVisited ? "is-down-target" : "",
                       isMapHovered ? "is-map-hovered" : "",
                     ]
                       .filter(Boolean)
@@ -901,11 +958,11 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   >
                     {isStreaming && <div className="take-stream-bar" />}
                     <div className="take-card-head">
-                      <span className={`take-num ${isDownTarget ? "is-target" : ""}`}>
+                      <span className={`take-num ${isVisited ? "is-target" : ""}`}>
                         {idx + 1}
                       </span>
-                      {isDownTarget && (
-                        <span className="down-target-pill" title="Press ↓ to step into this branch">
+                      {isVisited && (
+                        <span className="down-target-pill" title="Press ↓ to open this branch">
                           ↓
                         </span>
                       )}
@@ -930,7 +987,9 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                           </span>
                         )}
                         {child.children.length > 0 && (
-                          <span className="take-sub">↓{child.children.length}</span>
+                          <span className="take-sub" title={`${child.children.length} branches follow this one`}>
+                            goes on
+                          </span>
                         )}
                       </div>
                     </div>

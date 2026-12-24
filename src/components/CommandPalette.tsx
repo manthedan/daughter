@@ -61,13 +61,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               !q ||
               n.text.toLowerCase().includes(q) ||
               "bookmark".includes(q) ||
-              `turn ${n.depth}`.includes(q)
+              `part ${n.depth}`.includes(q)
           )
           .slice(0, 8)
           .map((n) => ({
             id: `bm-${n.id}`,
             label: makeSnippet(n.text, q),
-            hint: n.depth === 0 ? "Start · Bookmarked" : `Turn ${n.depth} · Bookmarked`,
+            hint: n.depth === 0 ? "Start · Bookmarked" : `Part ${n.depth} · Bookmarked`,
             shortcut: n.depth === 0 ? "Start" : `T${n.depth}`,
             group: "Bookmarks",
             bookmarked: true,
@@ -86,7 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               hint:
                 n.depth === 0
                   ? "Start"
-                  : `Turn ${n.depth} · ${n.source === "human" ? "edited" : n.source === "fork" ? "forked" : "branch"}`,
+                  : `Part ${n.depth} · ${n.source === "human" ? "edited" : n.source === "fork" ? "another character" : "branch"}`,
               shortcut: n.depth === 0 ? "Start" : `T${n.depth}`,
               group: "Passages",
               action: () => onSelectNode(n.id),

@@ -314,7 +314,9 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
               </div>
             )}
 
-            <div className="surgery-subtitle">Choose another character to branch from this point:</div>
+            <div className="surgery-subtitle">
+              Pick another character. The model then writes a new ending after it, and this version is kept.
+            </div>
 
             <div className="surgery-list">
               {selected.topK.map((opt) => {
@@ -340,7 +342,7 @@ export const TokenHeatmapText: React.FC<TokenHeatmapTextProps> = ({
                       <code className="surgery-token">{formatTokenVisible(opt.text)}</code>
                       <GlossLine char={opt.text} />
                       <span className="surgery-metrics">
-                        {isChosen && <span className="chosen-dot">●</span>}
+                        {isChosen && <span className="chosen-dot">used here</span>}
                         <span className="surgery-pct">{formatPct(opt.prob)}</span>
                         <ArrowRight size={11} className="surgery-fork-ico" />
                       </span>

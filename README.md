@@ -43,9 +43,10 @@ Your writing stays in this browser, at this address. Open the document list and 
 
 ## What you can do
 
-- **Write.** `Ctrl+Enter` (`⌘↵` on a Mac) writes four branches. `←` `→` choose one, `↓` steps in, `↑` goes back. Undo with `Ctrl+Z`.
+- **Write.** *Write 4 branches* gives four ways the poem could go on. Click one and it joins the poem, then go on from there. With the keyboard: `Ctrl+Enter` (`⌘↵` on a Mac) writes, `←` `→` choose, `↓` steps in, `↑` goes back.
+- **Change your mind.** Every branch is kept. A small number in the poem marks each place with several branches; click it to see them again and take another. Undo with `Ctrl+Z`.
 - **Start without a Chinese keyboard.** Use a ready-made opening, or *Find a character* to search by meaning or pinyin. The model knows 384 characters, all traditional. The editor offers the traditional form of simplified ones and names any the model does not know.
-- **Change one character.** Click it to see the alternatives with their odds, and pick one to branch from there. With the keyboard: `Tab` to the text, arrow keys, `Enter`.
+- **Change one character.** Click it to see the alternatives with their odds, and pick one: the model writes a new ending after it, and your version stays. With the keyboard: `Tab` to the text, arrow keys, `Enter`.
 - **Odds** and **Copied** colour the text by how likely each character was, and by how much of it was copied. In *Copied*, pointing at a character marks where it came from.
 - **Lookahead** (`]`) shows the likeliest next characters and how each might go on.
 - **Map** (`M`) shows the whole tree. **Inspect** (`I`) shows the next character's exact odds as you move the dials, the paths ahead, the text the model can see, and four versions with different amounts of copying.
@@ -57,7 +58,7 @@ The model loops easily: 我也愛你。我也愛你。 So the defaults were chos
 
 | | Temperature | Min-P | Copying | Repeated phrases |
 |---|---|---|---|---|
-| **Default** | 1.15 | 0.05 | ×¼ | 4.5% |
+| **Default** | 1.15 | 0.05 | ×0.25 | 4.5% |
 | **OpenAI**, the settings of its sampler page | 0.85 | none | as trained | 13.4% |
 
 In a blind comparison, two AI readers also preferred the default. Under *Settings*, the *OpenAI* preset brings back the settings of OpenAI's page, and with the same seed the same poems. *Pure* gives the model's own odds.

@@ -9,7 +9,7 @@ const STOP_MODES: { id: StopMode; label: string; title: string }[] = [
     label: "Natural",
     title: "Finish at the end of a poem, line or sentence near this length",
   },
-  { id: "fork", label: "Fork", title: "Pause right before an uncertain choice, so you can make it" },
+  { id: "fork", label: "Choice", title: "Pause right before an uncertain choice, so you can make it" },
   { id: "exact", label: "Exact", title: "Write exactly this many characters" },
 ];
 
@@ -20,6 +20,8 @@ interface SamplerBarProps {
   modelFailed: boolean;
   onChange: (next: SamplerConfig) => void;
   onSprout: () => void;
+  /** The part shown already has branches, so these will join them. */
+  hasBranches: boolean;
   onStop: () => void;
 }
 
@@ -32,12 +34,12 @@ const PRESETS: { name: string; title: string; patch: Partial<SamplerConfig> }[] 
   },
   {
     name: "Steady",
-    title: "Keeps to likelier characters: more sense, fewer surprises (temperature 1, Min-P 0.07, copying ×¼)",
+    title: "Keeps to likelier characters: more sense, fewer surprises (temperature 1, Min-P 0.07, copying ×0.25)",
     patch: { temperature: 1, minP: 0.07, copy: 0.25, repetitionPenalty: 1 },
   },
   {
     name: "Adventurous",
-    title: "Reaches for rarer characters (temperature 1.3, Min-P 0.05, copying ×½)",
+    title: "Reaches for rarer characters (temperature 1.3, Min-P 0.05, copying ×0.5)",
     patch: { temperature: 1.3, minP: 0.05, copy: 0.5, repetitionPenalty: 1 },
   },
   {
@@ -56,6 +58,9 @@ const PRESETS: { name: string; title: string; patch: Partial<SamplerConfig> }[] 
     patch: { temperature: 1, minP: 0, copy: 1, repetitionPenalty: 1 },
   },
 ];
+
+export const writeLabel = (n: number, more = false) =>
+  more ? `Write ${n} more` : `Write ${n} ${n === 1 ? "branch" : "branches"}`;
 
 const Range: React.FC<{
   label: string;
@@ -92,6 +97,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
   modelFailed,
   onChange,
   onSprout,
+  hasBranches,
   onStop,
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -119,6 +125,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
         max={256}
         step={8}
         value={sampler.maxTokens}
+        shown={`${sampler.maxTokens} chars`}
         className={className}
         onChange={(maxTokens) => set({ maxTokens })}
       />
@@ -139,6 +146,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
       </div>
       <Range
         label="Temperature"
+        title="Low: the likeliest characters. High: more surprising ones"
         min={0}
         max={1.8}
         step={0.05}
@@ -173,9 +181,9 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
             className="btn-primary btn-sm"
             disabled={!modelReady}
             onClick={onSprout}
-            title={modelReady ? `Write parallel branches (${modKey("↵")})` : modelFailed ? "The model did not load" : "The model is still loading"}
+            title={modelReady ? `Several ways the poem could go on from here (${modKey("↵")})` : modelFailed ? "The model did not load" : "The model is still loading"}
           >
-            <GitBranch size={13} /> {modelReady ? "Branch" : modelFailed ? "No model" : "Loading…"}{" "}
+            <GitBranch size={13} /> {modelReady ? writeLabel(sampler.n, hasBranches) : modelFailed ? "No model" : "Loading…"}{" "}
             {modelReady && <kbd>{modKey("↵")}</kbd>}
           </button>
         )}
@@ -183,11 +191,13 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
         <div className="transport-sep sampler-desktop-only" />
 
         <div className="sampler-mobile-summary">
-          <span>
-            {sampler.n}×{sampler.maxTokens}
-          </span>
-          <span>·</span>
-          <span>T {sampler.temperature.toFixed(2)}</span>
+          <span>≤ {sampler.maxTokens} chars</span>
+          {sampler.temperature !== DEFAULT_SAMPLER.temperature && (
+            <>
+              <span>·</span>
+              <span>T {sampler.temperature.toFixed(2)}</span>
+            </>
+          )}
           {sampler.copy !== DEFAULT_SAMPLER.copy && (
             <>
               <span>·</span>

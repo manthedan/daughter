@@ -59,6 +59,7 @@ export const PoemText: React.FC<PoemTextProps> = memo(({ text, aid, start, seenF
               .filter(Boolean)
               .join(" ")}
             style={weight !== undefined ? sourceStyle(weight) : undefined}
+            title={char === "~" ? "The model begins a new poem here" : undefined}
           >
             <Glyph char={char} aid={aid} />
           </span>

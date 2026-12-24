@@ -133,6 +133,7 @@ export const PoemEditor: React.FC<PoemEditorProps> = ({
 
       {starters && value === "" && (
         <div className="editor-starters">
+          <span className="editor-starters-label">Begin with one of these, or write your own:</span>
           {STARTERS.map((s) => (
             <button key={s.text} className="starter-chip" onClick={() => onStarter?.(s.text)}>
               <span lang="zh-Hant">{s.text}</span>

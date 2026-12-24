@@ -206,7 +206,7 @@ export const COPY_LANES = [0, 0.25, 1, 4] as const;
 export function copyLabel(copy: number): string {
   if (copy === 0) return "Off";
   if (copy === 1) return "As trained";
-  return `×${copy === 0.25 ? "¼" : copy === 0.5 ? "½" : copy}`;
+  return `×${copy}`;
 }
 
 /** What to show above each character for people who do not read Chinese. */

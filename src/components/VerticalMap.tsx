@@ -9,7 +9,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { LensMode, LoomTree } from "../types";
+import type { LensMode, LoomTree, ReadingAid } from "../types";
+import { PoemText } from "./PoemText";
 import { avgNodeEntropy, buildNodeDepthMap, computeVerticalMapLayout } from "../utils/tree";
 import { modKey } from "../utils/platform";
 
@@ -18,6 +19,7 @@ interface VerticalMapProps {
   activePathIds: Set<string>;
   streamingNodeIds: Set<string>;
   lens: LensMode;
+  aid?: ReadingAid;
   hoistRootId: string | null;
   nextDownTargetId?: string | null;
   syncedHoverId?: string | null;
@@ -42,6 +44,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
   activePathIds,
   streamingNodeIds,
   lens,
+  aid = "none",
   hoistRootId,
   nextDownTargetId = null,
   syncedHoverId = null,
@@ -792,7 +795,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             >
               <ZoomOut size={13} />
             </button>
-            <button onClick={centerOnActive} title="Center on active turn">
+            <button onClick={centerOnActive} title="Center on the part you are at">
               <Crosshair size={13} />
             </button>
             <button onClick={() => fitView(true)} title="Fit tree">
@@ -808,16 +811,16 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             <div className="vmap-footer-meta">
               <span className={`vmap-footer-pill ${isHoverPreview ? "is-hover" : ""}`}>
                 {isHoverPreview
-                  ? `Preview · ${previewDepth === 0 ? "Start" : `Turn ${previewDepth}`}`
+                  ? `Preview · ${previewDepth === 0 ? "Start" : `Part ${previewDepth}`}`
                   : previewDepth === 0
                     ? "Start"
-                    : `Turn ${previewDepth}`}
+                    : `Part ${previewDepth}`}
               </span>
               <span className="vmap-footer-kind">
                 {previewNode.source === "human"
                   ? "Written"
                   : previewNode.source === "fork"
-                    ? "Fork"
+                    ? "Another character"
                     : `${previewNode.tokens.length} chars`}
               </span>
               {activeSiblings.length > 1 && sibIndex >= 0 && (
@@ -830,7 +833,7 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
                   <Bookmark size={11} />
                 </span>
               )}
-              {previewEntropy !== null && (
+              {lens !== "clean" && previewEntropy !== null && (
                 <span className="vmap-footer-ent" title="Average uncertainty">
                   {previewEntropy.toFixed(1)}b
                 </span>
@@ -838,11 +841,11 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             </div>
 
             <div className="vmap-footer-actions">
-              <span className="vmap-nav-hint">↑↓ turns · ←→ branches · / search</span>
+              <span className="vmap-nav-hint">↑↓ parts · ←→ branches · / search</span>
               <button
                 className="btn-secondary btn-sm"
                 onClick={() => onEnterLoom?.(tree.activeNodeId)}
-                title="Open selected turn in Write view (Enter)"
+                title="Open this part in Write (Enter)"
               >
                 Open <kbd>↵</kbd>
               </button>
@@ -876,7 +879,9 @@ export const VerticalMap: React.FC<VerticalMapProps> = ({
             </div>
           </div>
 
-          <div className="vmap-footer-passage">{previewText}</div>
+          <div className={`vmap-footer-passage ${aid !== "none" ? "has-aid" : ""}`} lang="zh-Hant">
+            <PoemText text={previewText} aid={aid} start={0} seenFrom={0} />
+          </div>
         </div>
       )}
 

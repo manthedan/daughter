@@ -146,9 +146,9 @@ function checkTree(file: LoomTree): LoomTree {
       new Set(n.children).size === n.children.length &&
       n.children.every((cid) => nodes[cid]?.parentId === id) &&
       n.tokens.every((t) => typeof t.text === "string" && typeof t.prob === "number" && Array.isArray(t.topK));
-    if (!ok) throw new Error(`the turn “${id}” is damaged or from another app`);
+    if (!ok) throw new Error(`the part “${id}” is damaged or from another app`);
   }
-  if (nodes[file.rootId].parentId) throw new Error("its first turn follows another one");
+  if (nodes[file.rootId].parentId) throw new Error("its first part follows another one");
   // Every turn has one parent, so what hangs on a parentless start cannot go in circles.
   const connected = Object.fromEntries(collectSubtreeIds(file, file.rootId).map((id) => [id, nodes[id]]));
   return {
@@ -1034,22 +1034,26 @@ export default function App() {
       const target = cur?.nodes[nodeId];
       if (!cur || !target || cur.activeNodeId === nodeId) return;
       settleDraft();
-      if (target.parentId) setLastChildByParent((m) => ({ ...m, [target.parentId!]: nodeId }));
+      // Going back marks the way down again; going down marks the branch that was opened.
+      const visited: Record<string, string> = target.parentId ? { [target.parentId]: nodeId } : {};
+      const path: string[] = [];
+      for (let id: string | null = cur.activeNodeId; id && id !== nodeId; id = cur.nodes[id]?.parentId ?? null) {
+        path.push(id);
+      }
+      if (cur.nodes[path[path.length - 1]]?.parentId === nodeId) {
+        for (const id of path) visited[cur.nodes[id].parentId!] = id;
+      }
+      setLastChildByParent((m) => ({ ...m, ...visited }));
       mutateTree((prev) => ({ ...prev, activeNodeId: nodeId }));
     },
     [mutateTree, settleDraft]
   );
 
-  // Resolve the exact child `↓` will step into (last-visited child under active node, else first child)
-  const nextDownTargetId = useMemo(() => {
-    if (!tree) return null;
-    const active = tree.nodes[tree.activeNodeId];
-    if (!active || active.children.length === 0) return null;
-    const remembered = lastChildByParent[active.id];
-    if (remembered && active.children.includes(remembered) && tree.nodes[remembered]) {
-      return remembered;
-    }
-    return active.children.find((cid) => Boolean(tree.nodes[cid])) ?? null;
+  /** The branch below that was opened or picked before, if any. ↓ opens it, or else the first. */
+  const visitedChildId = useMemo(() => {
+    const active = tree?.nodes[tree.activeNodeId];
+    const remembered = active && lastChildByParent[active.id];
+    return remembered && active.children.includes(remembered) && tree?.nodes[remembered] ? remembered : null;
   }, [lastChildByParent, tree]);
 
   /** Finish with the open document, then show another one. Tells whether that worked. */
@@ -1178,7 +1182,7 @@ export default function App() {
         const checked = settled(checkTree(parsed));
         const imported = addTree(asNewTree(checked, checked.title));
         const loose = Object.keys(parsed.nodes).length - Object.keys(checked.nodes).length;
-        showToast(`Imported “${imported.title}”${loose ? `, without ${loose} turns that follow nothing` : ""}`);
+        showToast(`Imported “${imported.title}”${loose ? `, without ${loose} parts that follow nothing` : ""}`);
         return imported;
       } catch (err) {
         throw new Error(`Import failed: ${(err as Error).message}`);
@@ -1427,7 +1431,7 @@ export default function App() {
       },
       {
         id: "branch",
-        label: "Branch from here",
+        label: "Write branches from here",
         shortcut: modKey("↵"),
         action: () => {
           handleSelectNode(node.id);
@@ -1509,7 +1513,7 @@ export default function App() {
 
   const paletteCommands: PaletteCommand[] = useMemo(
     () => [
-      { id: "sprout", label: "Generate Branches", hint: "Create parallel continuations at cursor", shortcut: modKey("↵"), action: () => handleSprout() },
+      { id: "sprout", label: "Write Branches", hint: "Several ways the poem could go on from here", shortcut: modKey("↵"), action: () => handleSprout() },
       { id: "mode-loom", label: "Write View", hint: "Focused reading and branching", action: () => switchMode("loom") },
       { id: "mode-map", label: "Map View", hint: "Full-screen vertical tree map", shortcut: "M", action: () => switchMode("map") },
       {
@@ -1556,7 +1560,7 @@ export default function App() {
           setRenameDraft(tree.title);
         },
       },
-      { id: "export-md", label: "Export Text as Markdown (.md)", hint: "From the start to the current turn", action: handleExportMarkdown },
+      { id: "export-md", label: "Export Text as Markdown (.md)", hint: "From the start to the current part", action: handleExportMarkdown },
       { id: "export", label: "Export Document JSON", action: handleExportJson },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1651,6 +1655,7 @@ export default function App() {
             className="lens-group"
             title={`Mark unlikely characters, or characters copied from earlier text (hold ${ALT_KEY} to peek)`}
           >
+            <span className="lens-label">Highlight</span>
             {LENSES.map((l) => (
               <button
                 key={l.id}
@@ -1802,7 +1807,7 @@ export default function App() {
                   streamingNodeIds={streamingNodeIds}
                   lens={effectiveLens}
                   hoistRootId={hoistRootId}
-                  nextDownTargetId={nextDownTargetId}
+                  nextDownTargetId={visitedChildId}
                   syncedHoverId={hoveredNodeId}
                   onHoverNode={setHoveredNodeId}
                   compact={true}
@@ -1839,7 +1844,8 @@ export default function App() {
               isGenerating={isGenerating}
               streamingNodeIds={streamingNodeIds}
               hoveredHorizon={hoveredHorizon}
-              nextDownTargetId={nextDownTargetId}
+              visitedChildId={visitedChildId}
+              branchCount={sampler.n}
               syncedHoverId={hoveredNodeId}
               onHoverNode={setHoveredNodeId}
               lastGenStats={lastGenStats}
@@ -1925,8 +1931,9 @@ export default function App() {
             streamingNodeIds={streamingNodeIds}
             lens={effectiveLens}
             hoistRootId={hoistRootId}
-            nextDownTargetId={nextDownTargetId}
+            nextDownTargetId={visitedChildId}
             compact={false}
+            aid={aid}
             onSelectNode={(nid) => {
               synthAudio.playTimeStep("down");
               handleSelectNode(nid);
@@ -1964,11 +1971,12 @@ export default function App() {
           modelFailed={status?.status === "error"}
           onChange={setSampler}
           onSprout={() => handleSprout()}
+          hasBranches={Boolean(tree?.nodes[tree.activeNodeId]?.children.length)}
           onStop={handleStop}
         />
       ) : (
         <div className="scope-footer-whisper">
-          <span>Click any character to branch from it and go back to Write</span>
+          <span>Click a character to write a new branch from it</span>
           <span className="font-mono">Esc → Write · {modKey("K")} → Commands</span>
         </div>
       )}
@@ -2101,7 +2109,7 @@ export default function App() {
                         <span className="drawer-item-title">{t.title}</span>
                       )}
                       <span className="drawer-item-count">
-                        {t.nodeCount} {t.nodeCount === 1 ? "turn" : "turns"}
+                        {t.nodeCount} {t.nodeCount === 1 ? "part" : "parts"}
                       </span>
                     </div>
                     <div className="drawer-item-preview">{t.preview || "(blank opening)"}</div>
