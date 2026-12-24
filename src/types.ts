@@ -71,6 +71,8 @@ export interface LoomTree {
   rootId: string;
   activeNodeId: string;
   nodes: Record<string, LoomNode>;
+  /** Goes up with every saved change, so that a tab notices what another one wrote. */
+  rev?: number;
 }
 
 export interface TreeSummary {

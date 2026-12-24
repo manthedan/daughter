@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Search } from "lucide-react";
+import { isComposing } from "../utils/platform";
 
 export interface PaletteCommand {
   id: string;
@@ -134,6 +135,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             placeholder="Search passages, bookmarks, or commands…"
             autoFocus
             onKeyDown={(e) => {
+              if (isComposing(e.nativeEvent)) return;
               if (e.key === "Escape") {
                 onClose();
               } else if (e.key === "ArrowDown") {

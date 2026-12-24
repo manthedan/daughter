@@ -3,6 +3,7 @@ import { Languages, X } from "lucide-react";
 import { fitToVocabulary } from "../lang/fit";
 import { isHan, searchGlosses } from "../lang/gloss";
 import type { ReadingAid } from "../types";
+import { isComposing } from "../utils/platform";
 import { Glyph } from "./PoemText";
 
 /** Openings for somebody who cannot type Chinese. Every character is one the model knows. */
@@ -83,8 +84,7 @@ export const PoemEditor: React.FC<PoemEditorProps> = ({
         placeholder={placeholder}
         autoFocus
         onKeyDown={(e) => {
-          // While an input method is composing, these keys belong to it.
-          if (e.nativeEvent.isComposing) return;
+          if (isComposing(e.nativeEvent)) return;
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();
             onSubmit();
@@ -153,7 +153,7 @@ export const PoemEditor: React.FC<PoemEditorProps> = ({
               placeholder="Search in English or pinyin: moon, yue…"
               aria-label="Search characters in English or pinyin"
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
+                if (isComposing(e.nativeEvent)) return;
                 if (e.key === "Escape") {
                   e.stopPropagation();
                   setPicking(false);

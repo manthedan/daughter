@@ -4,6 +4,9 @@ export const IS_APPLE =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
+/** While an input method is composing Chinese, Enter, Escape and the arrows belong to it. */
+export const isComposing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229; // 229: Safari
+
 export const ALT_KEY = IS_APPLE ? "⌥" : "Alt";
 
 export function modKey(key: string): string {

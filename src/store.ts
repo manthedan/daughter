@@ -4,12 +4,29 @@
  */
 import type { LoomNode, LoomTree, TreeSummary } from "./types";
 
-type TreeRecord = TreeSummary & { rootId: string; activeNodeId: string };
+type TreeRecord = TreeSummary & { rootId: string; activeNodeId: string; rev?: number };
 type NodeRecord = { treeId: string; id: string; node: LoomNode };
 
 const newId = (kind: string) =>
   `${kind}_${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 const nowSeconds = () => Date.now() / 1000;
+
+/** Another tab has saved the document since this one read it. */
+export class ChangedElsewhere extends Error {}
+
+let channel: BroadcastChannel | null = null;
+try {
+  channel = new BroadcastChannel("mo");
+} catch {
+  // Tabs then find out about each other when they save.
+}
+
+/** Tells when another tab has changed or deleted a document. */
+export function onChangeElsewhere(listener: (treeId: string) => void): () => void {
+  const onMessage = (e: MessageEvent<string>) => listener(e.data);
+  channel?.addEventListener("message", onMessage);
+  return () => channel?.removeEventListener("message", onMessage);
+}
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -74,18 +91,24 @@ async function transact<T>(
   return value;
 }
 
-function describe(tree: LoomTree, updatedAt: number): TreeRecord {
+/** What the list of documents shows. */
+export function summarize(tree: LoomTree, updatedAt = nowSeconds()): TreeSummary {
   return {
     id: tree.id,
     title: tree.title,
-    rootId: tree.rootId,
-    activeNodeId: tree.activeNodeId,
     preview: (tree.nodes[tree.rootId]?.text ?? "").slice(0, 120),
     nodeCount: Object.keys(tree.nodes).length,
     createdAt: tree.createdAt,
     updatedAt,
   };
 }
+
+const describe = (tree: LoomTree, rev: number): TreeRecord => ({
+  ...summarize(tree),
+  rootId: tree.rootId,
+  activeNodeId: tree.activeNodeId,
+  rev,
+});
 
 const nodesOf = (treeId: string) => IDBKeyRange.only(treeId);
 
@@ -107,37 +130,47 @@ export async function getTree(id: string): Promise<LoomTree> {
       rootId: tree.rootId,
       activeNodeId: tree.activeNodeId,
       nodes: Object.fromEntries(records.map((r) => [r.id, r.node])),
+      rev: tree.rev ?? 0,
     };
   });
 }
 
-export async function saveTree(tree: LoomTree): Promise<LoomTree> {
-  const saved = { ...tree, updatedAt: nowSeconds() };
-  await transact("readwrite", async (trees, nodes) => {
-    const old = await result(nodes.index("treeId").getAllKeys(nodesOf(tree.id)));
-    for (const key of old) if (!((key as [string, string])[1] in tree.nodes)) nodes.delete(key);
-    for (const node of Object.values(tree.nodes)) nodes.put({ treeId: tree.id, id: node.id, node });
-    trees.put(describe(tree, saved.updatedAt));
+/**
+ * Save `next`. Only what differs from `base` is written: the version this tab last read or
+ * saved, if there is one. Returns the document's new `rev`.
+ */
+export async function saveTree(base: LoomTree | undefined, next: LoomTree): Promise<number> {
+  const known = base?.rev ?? 0;
+  const differing = (before: Record<string, LoomNode>) => ({
+    changed: Object.values(next.nodes).filter((node) => before[node.id] !== node),
+    gone: Object.keys(before).filter((id) => !(id in next.nodes)),
   });
-  return saved;
-}
-
-/** Save only what differs between two versions of the same document. */
-export async function saveChanges(prev: LoomTree, next: LoomTree): Promise<void> {
-  await transact("readwrite", async (trees, nodes) => {
-    for (const node of Object.values(next.nodes)) {
-      if (prev.nodes[node.id] !== node) nodes.put({ treeId: next.id, id: node.id, node });
+  const rev = await transact("readwrite", async (trees, nodes) => {
+    const stored = await result(trees.get(next.id) as IDBRequest<TreeRecord | undefined>);
+    const same = (stored?.rev ?? 0) === known;
+    let { changed, gone } = differing(base?.nodes ?? {});
+    if (base && changed.length === 0 && gone.length === 0 && base.title === next.title) {
+      // Only the place in the document has moved, which is no reason for a conflict.
+      if (stored && same) trees.put(describe(next, known));
+      return known;
     }
-    for (const id of Object.keys(prev.nodes)) if (!(id in next.nodes)) nodes.delete([next.id, id]);
-    trees.put(describe(next, nowSeconds()));
+    if (stored && !same) throw new ChangedElsewhere();
+    if (!stored) ({ changed, gone } = differing({})); // new, or deleted in another tab
+    for (const node of changed) nodes.put({ treeId: next.id, id: node.id, node });
+    for (const id of gone) nodes.delete([next.id, id]);
+    trees.put(describe(next, known + 1));
+    return known + 1;
   });
+  if (rev !== known) channel?.postMessage(next.id);
+  return rev;
 }
 
 export async function renameTree(id: string, title: string): Promise<void> {
   await transact("readwrite", async (trees) => {
     const tree = await result(trees.get(id) as IDBRequest<TreeRecord | undefined>);
-    if (tree) trees.put({ ...tree, title, updatedAt: nowSeconds() });
+    if (tree) trees.put({ ...tree, title, updatedAt: nowSeconds(), rev: (tree.rev ?? 0) + 1 });
   });
+  channel?.postMessage(id);
 }
 
 export async function deleteTree(id: string): Promise<void> {
@@ -145,12 +178,14 @@ export async function deleteTree(id: string): Promise<void> {
     trees.delete(id);
     for (const key of await result(nodes.index("treeId").getAllKeys(nodesOf(id)))) nodes.delete(key);
   });
+  channel?.postMessage(id);
 }
 
-export async function createTree(title: string, rootText: string): Promise<LoomTree> {
+/** A document that is not saved yet. */
+export function blankTree(title: string): LoomTree {
   const now = nowSeconds();
   const rootId = newId("node");
-  return saveTree({
+  return {
     id: newId("tree"),
     title,
     createdAt: now,
@@ -162,11 +197,19 @@ export async function createTree(title: string, rootText: string): Promise<LoomT
         id: rootId,
         parentId: null,
         children: [],
-        text: rootText,
+        text: "",
         tokens: [],
         source: "human",
         createdAt: now,
       },
     },
-  });
+  };
 }
+
+/** The same document under an id of its own. */
+export const asNewTree = (tree: LoomTree, title: string): LoomTree => ({
+  ...tree,
+  id: newId("tree"),
+  title,
+  rev: undefined,
+});

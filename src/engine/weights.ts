@@ -88,11 +88,11 @@ async function fromHub(
 ): Promise<{ data: ArrayBuffer; source: Source }> {
   const url = REMOTE + file.name;
   const cache = await openCache();
-  const hit = await cache?.match(url);
-  if (hit) {
-    const data = await hit.arrayBuffer();
-    if (await isGenuine(data, file)) return { data, source: "cache" };
-    await cache?.delete(url);
+  try {
+    const data = await (await cache?.match(url))?.arrayBuffer();
+    if (data && (await isGenuine(data, file))) return { data, source: "cache" };
+  } catch {
+    // An unreadable cache is no worse than an empty one.
   }
   let res: Response;
   try {
@@ -108,7 +108,7 @@ async function fromHub(
     throw new Error(`${file.name} is not the file this app was built for (checksum mismatch)`);
   }
   try {
-    await cache?.put(url, new Response(data.slice(0)));
+    await cache?.put(url, new Response(data.slice(0))); // replaces a damaged one
   } catch {
     // Out of storage: it still works, it just downloads again next time.
   }

@@ -34,6 +34,7 @@ import {
   probAccentColor,
 } from "../utils/tree";
 import { modKey } from "../utils/platform";
+import { readPref, writePref } from "../utils/prefs";
 import { PoemEditor } from "./PoemEditor";
 import { Glyph, PoemText } from "./PoemText";
 import { TokenHeatmapText } from "./TokenHeatmapText";
@@ -105,12 +106,13 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   const activeNode = tree.nodes[tree.activeNodeId];
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  const [appendDraft, setAppendDraft] = useState("");
-  const [showAppend, setShowAppend] = useState(false);
+  /** What the editor opened with. The turn itself may have grown since. */
+  const [editBase, setEditBase] = useState("");
+  const [append, setAppend] = useState<{ parentId: string; text: string } | null>(null);
   const [sparkHoverIdx, setSparkHoverIdx] = useState<number | null>(null);
   const [sparkOpenIdx, setSparkOpenIdx] = useState<number | null>(null);
   const [dockHeight, setDockHeight] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("mo_branches_height"));
+    const saved = Number(readPref("mo_branches_height"));
     return saved >= 145 && saved <= 480 ? saved : 252;
   });
   const [swipeDragX, setSwipeDragX] = useState(0);
@@ -256,7 +258,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
   };
 
   useEffect(() => {
-    localStorage.setItem("mo_branches_height", String(Math.round(dockHeight)));
+    writePref("mo_branches_height", String(Math.round(dockHeight)));
   }, [dockHeight]);
 
   const startResizeDock = (e: React.MouseEvent) => {
@@ -301,12 +303,14 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     ) {
       setEditingNodeId(activeNode.id);
       setEditDraft("");
+      setEditBase("");
     }
   }, [activeNode?.id]);
 
   const startEdit = (node: LoomNode) => {
     setEditingNodeId(node.id);
     setEditDraft(node.text);
+    setEditBase(node.text);
   };
 
   /** Turns with branches keep their text: the branches were written from it. */
@@ -316,14 +320,16 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
     const node = editingNodeId ? tree.nodes[editingNodeId] : undefined;
     if (!node) return null;
     setEditingNodeId(null);
-    return text === node.text ? node.id : onUpdateNodeText(node.id, text, asFork);
+    return text === editBase ? node.id : onUpdateNodeText(node.id, text, asFork);
   };
 
+  // If the turn it was to follow is gone, the text goes where the reader is now.
+  const appendTo = append && tree.nodes[append.parentId] ? append.parentId : tree.activeNodeId;
+  const showAppend = append !== null && appendTo === tree.activeNodeId;
+
   const commitAppend = (): string | null => {
-    if (!activeNode || !appendDraft) return null;
-    setShowAppend(false);
-    setAppendDraft("");
-    return onAppendHumanText(activeNode.id, appendDraft);
+    setAppend(null);
+    return append?.text ? onAppendHumanText(appendTo, append.text) : null;
   };
 
   const commitDraft = (): string | null => {
@@ -742,28 +748,19 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             <div className="spine-tail" lang="en">
               {showAppend ? (
                 <PoemEditor
-                  value={appendDraft}
-                  onChange={setAppendDraft}
+                  value={append.text}
+                  onChange={(text) => setAppend({ parentId: appendTo, text })}
                   placeholder="Write the next words yourself…"
                   hint={`${modKey("↵")} add & branch · Esc cancel`}
                   aid={aid}
                   className={serifFont ? "font-serif" : "font-mono"}
                   onSubmit={commitAndSprout}
-                  onCancel={() => {
-                    setShowAppend(false);
-                    setAppendDraft("");
-                  }}
+                  onCancel={() => setAppend(null)}
                 >
-                  <button
-                    className="btn-ghost btn-sm"
-                    onClick={() => {
-                      setShowAppend(false);
-                      setAppendDraft("");
-                    }}
-                  >
+                  <button className="btn-ghost btn-sm" onClick={() => setAppend(null)}>
                     <X size={12} /> Cancel
                   </button>
-                  <button className="btn-primary btn-sm" disabled={!appendDraft} onClick={commitAppend}>
+                  <button className="btn-primary btn-sm" disabled={!append.text} onClick={commitAppend}>
                     <Check size={12} /> Add
                   </button>
                 </PoemEditor>
@@ -780,7 +777,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                   <div className="seam-quick-btns">
                     <button
                       className="btn-ghost btn-xs"
-                      onClick={() => setShowAppend(true)}
+                      onClick={() => setAppend({ parentId: activeNode.id, text: "" })}
                       title="Write the next words yourself"
                     >
                       <Plus size={13} /> Add text

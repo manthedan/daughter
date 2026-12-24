@@ -46,11 +46,12 @@ export function buildNodeDepthMap(tree: LoomTree): Map<string, number> {
 
 /** Collect all descendant IDs of a node (inclusive). */
 export function collectSubtreeIds(tree: LoomTree, nodeId: string): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   const stack = [nodeId];
   while (stack.length) {
     const id = stack.pop()!;
-    out.push(id);
+    if (out.has(id)) continue; // a damaged document may go in circles
+    out.add(id);
     const node = tree.nodes[id];
     if (node) {
       for (const childId of node.children) {
@@ -58,7 +59,7 @@ export function collectSubtreeIds(tree: LoomTree, nodeId: string): string[] {
       }
     }
   }
-  return out;
+  return [...out];
 }
 
 /** Length in characters, which is also length in tokens. */

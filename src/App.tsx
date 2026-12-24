@@ -20,7 +20,18 @@ import {
 } from "lucide-react";
 import { fetchHorizon, scoreText, streamGenerate } from "./api";
 import { onStatus, retryLoad } from "./engine/client";
-import { createTree, deleteTree, getTree, listTrees, renameTree, saveChanges, saveTree } from "./store";
+import {
+  asNewTree,
+  blankTree,
+  ChangedElsewhere,
+  deleteTree,
+  getTree,
+  listTrees,
+  onChangeElsewhere,
+  renameTree,
+  saveTree,
+  summarize,
+} from "./store";
 import {
   CommandPalette,
   type PaletteCommand,
@@ -51,7 +62,8 @@ import {
   type TopKOption,
   type TreeSummary,
 } from "./types";
-import { ALT_KEY, IS_APPLE, modKey, shiftModKey } from "./utils/platform";
+import { ALT_KEY, IS_APPLE, isComposing, modKey, shiftModKey } from "./utils/platform";
+import { readPref, writePref } from "./utils/prefs";
 import { synthAudio } from "./utils/synthAudio";
 import {
   buildNodeDepthMap,
@@ -71,15 +83,18 @@ const nextLens = (lens: LensMode) =>
 
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
 
-/** A document saved while a branch was being written has nothing writing it any more. */
+/**
+ * A document saved while a branch was being written has nothing writing it any more. Odds that
+ * belong to another text than the turn's are dropped, or they would be shown in its place.
+ */
 function settled(tree: LoomTree): LoomTree {
-  const nodes = Object.fromEntries(
-    Object.entries(tree.nodes).map(([id, n]) => [
-      id,
-      n.meta?.streaming ? { ...n, meta: { ...n.meta, streaming: false } } : n,
-    ])
-  );
-  return { ...tree, nodes };
+  const repaired: Record<string, LoomNode> = {};
+  for (const [id, n] of Object.entries(tree.nodes)) {
+    const fits = n.tokens.length === 0 || n.tokens.map((t) => t.text).join("") === n.text;
+    if (fits && !n.meta?.streaming) continue;
+    repaired[id] = { ...n, tokens: fits ? n.tokens : [], meta: { ...n.meta, streaming: false } };
+  }
+  return Object.keys(repaired).length ? { ...tree, nodes: { ...tree.nodes, ...repaired } } : tree;
 }
 
 /** Cut a turn in two before its character number `at`; everything after moves to a child. */
@@ -128,15 +143,20 @@ function checkTree(file: LoomTree): LoomTree {
       typeof n.text === "string" &&
       Array.isArray(n.children) &&
       Array.isArray(n.tokens) &&
+      new Set(n.children).size === n.children.length &&
       n.children.every((cid) => nodes[cid]?.parentId === id) &&
       n.tokens.every((t) => typeof t.text === "string" && typeof t.prob === "number" && Array.isArray(t.topK));
     if (!ok) throw new Error(`the turn “${id}” is damaged or from another app`);
   }
+  if (nodes[file.rootId].parentId) throw new Error("its first turn follows another one");
+  // Every turn has one parent, so what hangs on a parentless start cannot go in circles.
+  const connected = Object.fromEntries(collectSubtreeIds(file, file.rootId).map((id) => [id, nodes[id]]));
   return {
     ...file,
+    nodes: connected,
     title: String(file.title || "Imported"),
     createdAt: Number(file.createdAt) || Date.now() / 1000,
-    activeNodeId: nodes[file.activeNodeId] ? file.activeNodeId : file.rootId,
+    activeNodeId: connected[file.activeNodeId] ? file.activeNodeId : file.rootId,
   };
 }
 
@@ -155,15 +175,15 @@ export default function App() {
   const [showMinimap, setShowMinimap] = useState(true);
   const [showHorizon, setShowHorizon] = useState(false);
   const [mapWidth, setMapWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("mo_map_width"));
+    const saved = Number(readPref("mo_map_width"));
     return saved >= 120 && saved <= 620 ? saved : 176;
   });
   const [horizonWidth, setHorizonWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("mo_horizon_width"));
+    const saved = Number(readPref("mo_horizon_width"));
     return saved >= 230 && saved <= 480 ? saved : 296;
   });
   const [theme, setTheme] = useState<ThemeId>(() => {
-    const saved = localStorage.getItem("mo_theme") as ThemeId | null;
+    const saved = readPref("mo_theme") as ThemeId | null;
     return saved && THEMES.some((t) => t.id === saved) ? saved : "paper";
   });
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -177,7 +197,7 @@ export default function App() {
   const [altPeek, setAltPeek] = useState(false);
   const [serifFont, setSerifFont] = useState(true);
   const [aid, setAid] = useState<ReadingAid>(() => {
-    const saved = localStorage.getItem("mo_reading_aid");
+    const saved = readPref("mo_reading_aid");
     const known = READING_AIDS.find((a) => a.id === saved);
     if (known) return known.id;
     return navigator.languages.some((l) => l.startsWith("zh")) ? "none" : "english";
@@ -215,12 +235,14 @@ export default function App() {
   const finishGenerationRef = useRef<(() => void) | null>(null);
   const commitDraftRef = useRef<(() => string | null) | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const saveInFlightRef = useRef(false);
-  const pendingSaveTreeRef = useRef<LoomTree | null>(null);
-  const lastSavedTreeRef = useRef<LoomTree | null>(null);
+  const savingRef = useRef<Promise<void> | null>(null);
+  /** The newest version of each document that has changes to save. */
+  const unsavedRef = useRef(new Map<string, LoomTree>());
+  /** The version of each document that this tab last read or saved. */
+  const baseRef = useRef(new Map<string, LoomTree>());
   const undoStackRef = useRef<{ tree: LoomTree; label: string }[]>([]);
   const redoStackRef = useRef<{ tree: LoomTree; label: string }[]>([]);
-  const saveFailedRef = useRef(false);
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
 
   // The current document. Handlers read and write it through here, so that two edits in a
   // row see each other without waiting for a render.
@@ -242,7 +264,7 @@ export default function App() {
   // Apply semantic theme to document root, sync browser status-bar theme-color, & persist
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("mo_theme", theme);
+    writePref("mo_theme", theme);
     const metaTheme = THEMES.find((t) => t.id === theme);
     const metaEl = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme && metaEl) {
@@ -255,15 +277,15 @@ export default function App() {
   }, [tree?.title]);
 
   useEffect(() => {
-    localStorage.setItem("mo_reading_aid", aid);
+    writePref("mo_reading_aid", aid);
   }, [aid]);
 
   useEffect(() => {
-    localStorage.setItem("mo_map_width", String(Math.round(mapWidth)));
+    writePref("mo_map_width", String(Math.round(mapWidth)));
   }, [mapWidth]);
 
   useEffect(() => {
-    localStorage.setItem("mo_horizon_width", String(Math.round(horizonWidth)));
+    writePref("mo_horizon_width", String(Math.round(horizonWidth)));
   }, [horizonWidth]);
 
   // Close theme menu on outside click
@@ -289,12 +311,16 @@ export default function App() {
     });
   };
 
+  /** Text still open in an editor counts as written. Call this before leaving it. */
+  const settleDraft = useCallback(() => commitDraftRef.current?.() ?? null, []);
+
   const switchMode = useCallback((next: ProjectionMode) => {
+    if (next !== "loom") settleDraft();
     setMode((cur) => {
       if (cur !== next) synthAudio.playModeSwitch();
       return next;
     });
-  }, []);
+  }, [settleDraft]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -308,93 +334,163 @@ export default function App() {
   // Remember last opened document across reloads / PWA resumes
   useEffect(() => {
     if (tree?.id) {
-      localStorage.setItem("mo_last_tree_id", tree.id);
+      writePref("mo_last_tree_id", tree.id);
     }
   }, [tree?.id]);
+
+  /** Stop writing at once, keeping what has been written so far. */
+  const handleStop = useCallback(() => {
+    waitingRef.current = null;
+    abortRef.current?.abort();
+    finishGenerationRef.current?.();
+  }, []);
+
+  const refreshTrees = useCallback(async () => {
+    const stored = await listTrees().catch(() => null);
+    setTrees((cur) => [
+      ...[...unsavedRef.current.values()].map((t) => summarize(t)),
+      ...(stored ?? cur).filter((t) => !unsavedRef.current.has(t.id)),
+    ]);
+  }, []);
+
+  /** Another tab has saved the document as well: go on with this version as one of its own. */
+  const keepSeparately = useCallback(
+    (treeId: string) => {
+      const isOpen = treeRef.current?.id === treeId;
+      if (isOpen) handleStop();
+      const mine = unsavedRef.current.get(treeId);
+      if (!mine) return; // deleted meanwhile
+      const kept = asNewTree(mine, `${mine.title} (second version)`);
+      unsavedRef.current.delete(treeId);
+      baseRef.current.delete(treeId);
+      unsavedRef.current.set(kept.id, kept);
+      if (isOpen) showTree(kept);
+      showToast(`Another tab changed “${mine.title}” too. What you wrote here is now “${kept.title}”.`);
+    },
+    [handleStop, showToast, showTree]
+  );
+
+  /** Save every document that has changes, one run at a time. What fails is tried again later. */
+  const saveNow = useCallback((): Promise<void> => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const unsaved = unsavedRef.current;
+    if (savingRef.current || unsaved.size === 0) return savingRef.current ?? Promise.resolve();
+    const run = async () => {
+      const tried = new Set<LoomTree>();
+      let problem: string | null = null;
+      for (;;) {
+        const next = [...unsaved.values()].find((t) => !tried.has(t));
+        if (!next) break;
+        tried.add(next);
+        try {
+          const rev = await saveTree(baseRef.current.get(next.id), next);
+          baseRef.current.set(next.id, { ...next, rev });
+          if (unsaved.get(next.id) === next) unsaved.delete(next.id);
+        } catch (err) {
+          if (err instanceof ChangedElsewhere) keepSeparately(next.id);
+          else problem = (err as Error).message.replace(/\.$/, "");
+        }
+      }
+      savingRef.current = null; // from here on, a new change starts a new run
+      setSaveProblem(problem);
+      await refreshTrees();
+    };
+    savingRef.current = run();
+    return savingRef.current;
+  }, [keepSeparately, refreshTrees]);
+
+  const scheduleSave = useCallback(
+    (updated: LoomTree) => {
+      unsavedRef.current.set(updated.id, updated);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(saveNow, 420);
+    },
+    [saveNow]
+  );
+
+  const openTree = useCallback(async (treeId: string): Promise<LoomTree> => {
+    const unsaved = unsavedRef.current.get(treeId);
+    if (unsaved) return unsaved;
+    const stored = await getTree(treeId);
+    baseRef.current.set(treeId, stored);
+    return settled(stored);
+  }, []);
+
+  /** Take in a document that is not stored yet. */
+  const addTree = useCallback((added: LoomTree): LoomTree => {
+    unsavedRef.current.set(added.id, added);
+    return added;
+  }, []);
 
   // Open the document that was open last time, or a blank one.
   useEffect(() => {
     let alive = true;
     (async () => {
+      let opened: LoomTree | null = null;
       try {
         const known = await listTrees();
-        const savedId = localStorage.getItem("mo_last_tree_id");
+        const savedId = readPref("mo_last_tree_id");
         const id = known.find((t) => t.id === savedId)?.id ?? known[0]?.id;
-        if (!alive) return;
-        const opened = id ? settled(await getTree(id)) : await createTree("Untitled", "");
-        if (!alive) return;
-        lastSavedTreeRef.current = opened;
-        showTree(opened);
-        setTrees(id ? known : await listTrees());
+        if (id && alive) opened = await openTree(id);
       } catch (err) {
         if (alive) showToast(`Could not open your documents: ${(err as Error).message}`);
       }
+      if (!alive) return;
+      showTree(opened ?? addTree(blankTree("Untitled")));
+      await saveNow();
+      await refreshTrees();
     })();
     return () => {
       alive = false;
     };
-  }, [showToast, showTree]);
+  }, [addTree, openTree, refreshTrees, saveNow, showToast, showTree]);
 
-  // One save at a time, always of the newest version; only changed turns are written.
-  const drainSaveQueue = useCallback(async () => {
-    if (saveInFlightRef.current) return;
-    saveInFlightRef.current = true;
-    try {
-      while (pendingSaveTreeRef.current) {
-        const snapshot = pendingSaveTreeRef.current;
-        pendingSaveTreeRef.current = null;
-        const prev = lastSavedTreeRef.current;
-        try {
-          if (prev?.id === snapshot.id) await saveChanges(prev, snapshot);
-          else await saveTree(snapshot);
-        } catch (err) {
-          pendingSaveTreeRef.current ??= snapshot; // the next change tries again
-          throw err;
-        }
-        lastSavedTreeRef.current = snapshot;
-        saveFailedRef.current = false;
-        setTrees(await listTrees());
-      }
-    } catch (err) {
-      if (!saveFailedRef.current) {
-        showToast(`Could not save: ${(err as Error).message}. Export the document to keep it.`);
-      }
-      saveFailedRef.current = true;
-    } finally {
-      saveInFlightRef.current = false;
-    }
-  }, [showToast]);
-
-  const flushPendingSave = useCallback(async () => {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    await drainSaveQueue();
-  }, [drainSaveQueue]);
-
-  const scheduleSave = useCallback(
-    (updated: LoomTree) => {
-      pendingSaveTreeRef.current = updated;
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        void drainSaveQueue();
-      }, 420);
-    },
-    [drainSaveQueue]
+  // Show what another tab wrote, unless there is something of this tab's to save first.
+  useEffect(
+    () =>
+      onChangeElsewhere(async (treeId) => {
+        void refreshTrees();
+        const before = treeRef.current;
+        const idle = () =>
+          treeRef.current === before && !unsavedRef.current.has(treeId) && !savingRef.current && !abortRef.current;
+        if (before?.id !== treeId || !idle()) return;
+        const stored = await getTree(treeId).catch(() => null); // deleted: it stays open here
+        if (!stored || !idle()) return;
+        baseRef.current.set(treeId, stored);
+        undoStackRef.current = []; // going back would undo the other tab's changes, too
+        redoStackRef.current = [];
+        const activeNodeId = stored.nodes[before.activeNodeId] ? before.activeNodeId : stored.activeNodeId;
+        showTree({ ...settled(stored), activeNodeId });
+      }),
+    [refreshTrees, showTree]
   );
 
-  // Flush any pending debounced save if user switches tabs or locks phone screen
+  // Save at once if the user switches tabs, locks the phone or leaves.
   useEffect(() => {
     const onHide = () => {
-      if (document.visibilityState === "hidden" && pendingSaveTreeRef.current) {
-        void flushPendingSave();
-      }
+      if (document.visibilityState === "hidden") void saveNow();
     };
     document.addEventListener("visibilitychange", onHide);
-    return () => document.removeEventListener("visibilitychange", onHide);
-  }, [flushPendingSave]);
+    window.addEventListener("pagehide", saveNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", saveNow);
+    };
+  }, [saveNow]);
+
+  // Text in an open editor cannot be saved that quickly when the tab closes: have the browser ask.
+  useEffect(() => {
+    const onClose = (e: BeforeUnloadEvent) => {
+      settleDraft();
+      void saveNow();
+      const written = (t: LoomTree) =>
+        t.nodes !== baseRef.current.get(t.id)?.nodes && Object.values(t.nodes).some((n) => n.text);
+      if ([...unsavedRef.current.values()].some(written)) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onClose);
+    return () => window.removeEventListener("beforeunload", onClose);
+  }, [saveNow, settleDraft]);
 
   const pushUndo = useCallback((before: LoomTree, label: string) => {
     undoStackRef.current.push({ tree: before, label });
@@ -415,25 +511,20 @@ export default function App() {
     [pushUndo, scheduleSave, showTree]
   );
 
-  /** Stop writing at once, keeping what has been written so far. */
-  const handleStop = useCallback(() => {
-    abortRef.current?.abort();
-    finishGenerationRef.current?.();
-  }, []);
-
   const stepHistory = useCallback(
     (from: typeof undoStackRef, to: typeof undoStackRef, verb: string) => {
+      settleDraft();
       handleStop();
       const entry = from.current.pop();
       if (!entry || !treeRef.current) return;
+      const { id, title } = treeRef.current; // renaming is not part of the history
       to.current.push({ tree: treeRef.current, label: entry.label });
-      // Renaming is not part of the history.
-      const back = { ...entry.tree, title: treeRef.current.title };
+      const back = { ...settled(entry.tree), id, title };
       showTree(back);
       scheduleSave(back);
       showToast(`${verb} ${entry.label}`);
     },
-    [handleStop, scheduleSave, showToast, showTree]
+    [handleStop, scheduleSave, settleDraft, showToast, showTree]
   );
   const handleUndo = useCallback(() => stepHistory(undoStackRef, redoStackRef, "Undid"), [stepHistory]);
   const handleRedo = useCallback(() => stepHistory(redoStackRef, undoStackRef, "Redid"), [stepHistory]);
@@ -659,7 +750,7 @@ export default function App() {
         const empty = new Set<string>();
         for (const id of newIds) {
           const node = nodes[id];
-          if (!node) continue;
+          if (!node || node.source === "human") continue; // deleted or rewritten meanwhile
           if (node.text === "") {
             empty.add(id);
             delete nodes[id];
@@ -693,7 +784,7 @@ export default function App() {
             const nodes = { ...cur.nodes };
             for (const { branchIndex, span, finishReason } of steps.flat()) {
               const node = nodes[newIds[branchIndex]];
-              if (!node) continue; // deleted meanwhile
+              if (!node || node.source === "human") continue; // deleted or rewritten meanwhile
               nodes[node.id] = {
                 ...node,
                 text: span ? node.text + span.text : node.text,
@@ -733,15 +824,16 @@ export default function App() {
 
   const handleSprout = useCallback(
     (nodeId?: string) => {
-      // Text still open in an editor counts as written.
-      const from = nodeId ?? commitDraftRef.current?.() ?? treeRef.current?.activeNodeId;
+      const written = settleDraft();
+      const from = nodeId ?? written ?? treeRef.current?.activeNodeId;
       if (treeRef.current && from) runGeneration(treeRef.current, from);
     },
-    [runGeneration]
+    [runGeneration, settleDraft]
   );
 
   const handleForkAtToken = useCallback(
     (nodeId: string, tokenIndex: number, chosen: TopKOption) => {
+      settleDraft();
       const cur = treeRef.current;
       const target = cur?.nodes[nodeId];
       if (!cur || !target || abortRef.current || status?.status !== "ready") return;
@@ -750,18 +842,19 @@ export default function App() {
       if (tokenIndex === 0 && target.parentId) runGeneration(cur, target.parentId, options);
       else runGeneration(splitNode(cur, nodeId, tokenIndex), nodeId, options);
     },
-    [runGeneration, status?.status]
+    [runGeneration, settleDraft, status?.status]
   );
 
   const handleBranchFromCharacter = useCallback(
     (id: number, text: string) => {
-      const cur = treeRef.current;
-      if (!cur || abortRef.current) return;
+      const from = treeRef.current?.activeNodeId;
+      if (!from || abortRef.current) return;
+      settleDraft();
       synthAudio.playForkSnap();
       setMode("loom");
-      runGeneration(cur, cur.activeNodeId, { n: 1, forcedFirst: { id, text } });
+      runGeneration(treeRef.current!, from, { n: 1, forcedFirst: { id, text } });
     },
-    [runGeneration]
+    [runGeneration, settleDraft]
   );
 
   const handleAdoptScopeBranch = useCallback(
@@ -873,6 +966,7 @@ export default function App() {
 
   const handleDeleteNode = useCallback(
     (nodeId: string) => {
+      settleDraft();
       mutateTree((prev) => {
         if (nodeId === prev.rootId) return prev;
         const target = prev.nodes[nodeId];
@@ -896,7 +990,7 @@ export default function App() {
         return { ...prev, activeNodeId: nextActive, nodes: nodesCopy };
       }, "delete branch");
     },
-    [hoistRootId, mutateTree]
+    [hoistRootId, mutateTree, settleDraft]
   );
 
   // Prune all empty leaf nodes in the tree (or under a specific parent)
@@ -939,10 +1033,11 @@ export default function App() {
       const cur = treeRef.current;
       const target = cur?.nodes[nodeId];
       if (!cur || !target || cur.activeNodeId === nodeId) return;
+      settleDraft();
       if (target.parentId) setLastChildByParent((m) => ({ ...m, [target.parentId!]: nodeId }));
       mutateTree((prev) => ({ ...prev, activeNodeId: nodeId }));
     },
-    [mutateTree]
+    [mutateTree, settleDraft]
   );
 
   // Resolve the exact child `↓` will step into (last-visited child under active node, else first child)
@@ -957,68 +1052,100 @@ export default function App() {
     return active.children.find((cid) => Boolean(tree.nodes[cid])) ?? null;
   }, [lastChildByParent, tree]);
 
-  /** Finish with the open document, then show another one. */
-  const switchTree = async (load: () => Promise<LoomTree>) => {
+  /** Finish with the open document, then show another one. Tells whether that worked. */
+  const switchTree = async (load: () => LoomTree | Promise<LoomTree>): Promise<boolean> => {
     window.getSelection()?.removeAllRanges();
-    commitDraftRef.current?.();
+    settleDraft();
     handleStop();
     horizonAbortRef.current?.abort();
-    await flushPendingSave();
+    await saveNow();
     try {
       const next = await load();
+      for (const id of baseRef.current.keys()) {
+        if (id !== next.id && !unsavedRef.current.has(id)) baseRef.current.delete(id);
+      }
       undoStackRef.current = [];
       redoStackRef.current = [];
-      lastSavedTreeRef.current = next;
       showTree(next);
       setHoistRootId(null);
       setLastGenStats(null);
-      setTrees(await listTrees());
+      await saveNow();
+      await refreshTrees();
+      return true;
     } catch (err) {
       showToast((err as Error).message);
+      return false;
     }
   };
 
   const handleCreateNamedTree = async () => {
     const title = newLoomTitle.trim() || `Untitled ${trees.length + 1}`;
-    await switchTree(() => createTree(title, ""));
+    await switchTree(() => addTree(blankTree(title)));
     setNewLoomTitle("");
     setMode("loom");
     setShowTreeDrawer(false);
   };
 
   const handleOpenTree = async (treeId: string) => {
-    if (treeId !== tree?.id) await switchTree(async () => settled(await getTree(treeId)));
+    if (treeId !== tree?.id) await switchTree(() => openTree(treeId));
     setShowTreeDrawer(false);
   };
 
+  const removeTree = async (treeId: string) => {
+    const neverStored = unsavedRef.current.has(treeId) && !baseRef.current.has(treeId);
+    try {
+      if (!neverStored) await deleteTree(treeId);
+    } catch (err) {
+      throw new Error(`Could not delete the document: ${(err as Error).message}`);
+    }
+    unsavedRef.current.delete(treeId);
+    baseRef.current.delete(treeId);
+    setTrees((cur) => cur.filter((t) => t.id !== treeId));
+  };
+
   const handleDeleteTree = async (treeId: string) => {
-    if (tree?.id !== treeId) {
-      await deleteTree(treeId);
-      setTrees(await listTrees());
-    } else {
-      await switchTree(async () => {
-        await deleteTree(treeId);
-        const next = (await listTrees())[0];
-        return next ? settled(await getTree(next.id)) : createTree("Untitled", "");
+    if (tree?.id === treeId) {
+      const gone = await switchTree(async () => {
+        await removeTree(treeId);
+        const left = [...unsavedRef.current.keys()][0] ?? (await listTrees().catch(() => []))[0]?.id;
+        return left ? openTree(left) : addTree(blankTree("Untitled"));
       });
+      if (!gone) return;
+    } else {
+      try {
+        await removeTree(treeId);
+      } catch (err) {
+        return showToast((err as Error).message);
+      }
+      await refreshTrees();
     }
     showToast("Deleted the document");
   };
 
   const handleRenameTree = async (treeId: string, nextTitleRaw: string) => {
-    const nextTitle = nextTitleRaw.trim();
+    const title = nextTitleRaw.trim();
     setRenamingTreeId(null);
-    if (!nextTitle) return;
+    if (!title) return;
+    const unsaved = unsavedRef.current.get(treeId);
     if (tree?.id === treeId) {
-      mutateTree((prev) => (prev.title === nextTitle ? prev : { ...prev, title: nextTitle }));
-      await flushPendingSave();
+      mutateTree((prev) => (prev.title === title ? prev : { ...prev, title }));
+      await saveNow();
+    } else if (unsaved) {
+      scheduleSave({ ...unsaved, title });
+      await saveNow();
     } else {
-      await renameTree(treeId, nextTitle);
-      setTrees(await listTrees());
+      try {
+        await renameTree(treeId, title);
+      } catch (err) {
+        showToast(`Could not rename the document: ${(err as Error).message}`);
+      }
+      await refreshTrees();
     }
   };
 
   const handleExportMarkdown = () => {
+    settleDraft();
+    const tree = treeRef.current;
     if (!tree) return;
     // "~" starts a poem, so it becomes a break between poems.
     const poems = getLineageText(tree, tree.activeNodeId)
@@ -1036,6 +1163,8 @@ export default function App() {
   };
 
   const handleExportJson = () => {
+    settleDraft();
+    const tree = treeRef.current;
     if (!tree) return;
     download(JSON.stringify(tree, null, 2), "application/json", `${fileStem(tree.title)}.loom.json`);
   };
@@ -1046,9 +1175,10 @@ export default function App() {
     void switchTree(async () => {
       try {
         const parsed = JSON.parse(await file.text()) as LoomTree;
-        const id = `tree_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-        const imported = await saveTree(settled({ ...checkTree(parsed), id }));
-        showToast(`Imported “${imported.title}”`);
+        const checked = settled(checkTree(parsed));
+        const imported = addTree(asNewTree(checked, checked.title));
+        const loose = Object.keys(parsed.nodes).length - Object.keys(checked.nodes).length;
+        showToast(`Imported “${imported.title}”${loose ? `, without ${loose} turns that follow nothing` : ""}`);
         return imported;
       } catch (err) {
         throw new Error(`Import failed: ${(err as Error).message}`);
@@ -1060,7 +1190,7 @@ export default function App() {
   // Consistent vertical-time keyboard physics + drawer/palette modal trapping
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return; // an input method is using the keys
+      if (isComposing(e)) return;
       if (e.key === "Alt") {
         setAltPeek(true);
         return;
@@ -1108,8 +1238,9 @@ export default function App() {
           setShowTreeDrawer(false);
           return;
         }
-        if (isGenerating) {
+        if (isGenerating || waitingRef.current) {
           e.preventDefault();
+          if (!isGenerating) showToast("Nothing will be written");
           handleStop();
           return;
         }
@@ -1274,6 +1405,7 @@ export default function App() {
     lastChildByParent,
     mode,
     paletteOpen,
+    showToast,
     showTreeDrawer,
     switchMode,
     themeMenuOpen,
@@ -1638,6 +1770,21 @@ export default function App() {
         </div>
       )}
 
+      {saveProblem && (
+        <div className="system-banner is-warn" role="alert">
+          <span>
+            What you write is not being saved: {saveProblem}. It is lost when this tab closes, unless you
+            export it.
+          </span>
+          <button className="btn-secondary btn-xs" onClick={handleExportJson}>
+            Export
+          </button>
+          <button className="btn-secondary btn-xs" onClick={saveNow}>
+            Try again
+          </button>
+        </div>
+      )}
+
       {/* Main Viewport */}
       <main className="workspace">
         {!tree ? (
@@ -1941,6 +2088,7 @@ export default function App() {
                           onChange={(e) => setRenameDraft(e.target.value)}
                           onBlur={() => handleRenameTree(t.id, renameDraft)}
                           onKeyDown={(e) => {
+                            if (isComposing(e.nativeEvent)) return;
                             if (e.key === "Enter") {
                               e.preventDefault();
                               handleRenameTree(t.id, renameDraft);
