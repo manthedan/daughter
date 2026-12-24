@@ -1,12 +1,18 @@
 /**
  * Replays the recorded session on one version of the engine, in a process of its own.
  * Prints timings and a digest of everything the engine answered. Used by run.ts.
+ *
+ * Modes: "session", which repeats it and lets the engine remember; "fresh", where every
+ * repetition meets an engine that is warmed up but has read nothing yet; "forgetful", where
+ * every request does; and "exact", which is for the digest only: see test/fdlibm.ts.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { searchGlosses } from "../src/lang/gloss.ts";
 
 const [root, repeats, mode] = [process.argv[2], Number(process.argv[3]), process.argv[4] ?? "session"];
+if (mode === "exact") await import("../test/fdlibm.ts");
+const helpers = existsSync(`${root}/bench/helper.ts`) ? Number(process.env.HELPERS ?? 3) : 0;
 const file = (path: string) => {
   const data = readFileSync(new URL(path, import.meta.url));
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
@@ -19,13 +25,26 @@ const session: { op: string; args: any }[] = JSON.parse(
 
 async function create(): Promise<any> {
   if (existsSync(`${root}/src/engine/create.ts`)) {
-    return (await import(`${root}/src/engine/create.ts`)).createEngine(config, weights);
+    const { createEngine } = await import(`${root}/src/engine/create.ts`);
+    if (helpers === 0) return createEngine(config, weights);
+    return createEngine(config, weights, helpers, (await import(`${root}/bench/helper.ts`)).spawn);
   }
   const { Daughter } = await import(`${root}/src/engine/daughter.ts`);
   const { Engine } = await import(`${root}/src/engine/ops.ts`);
   const { parseSafetensors } = await import(`${root}/src/engine/safetensors.ts`);
   const { config: shape, vocab } = JSON.parse(new TextDecoder().decode(config));
   return new Engine(new Daughter(parseSafetensors(weights), shape, vocab));
+}
+
+/** An engine that has read nothing yet. The threads of the one there was carry on. */
+async function forget(engine: any): Promise<any> {
+  const { backend } = engine.model;
+  if (!backend) return create();
+  const { Daughter } = await import(`${root}/src/engine/daughter.ts`);
+  const { parseSafetensors } = await import(`${root}/src/engine/safetensors.ts`);
+  const { config: shape, vocab } = JSON.parse(new TextDecoder().decode(config));
+  engine.model = new Daughter(parseSafetensors(weights), shape, vocab, () => backend);
+  return engine;
 }
 
 const tick = async () => {};
@@ -59,9 +78,9 @@ for (let pass = 0; pass < repeats; pass++) {
   const requests: number[] = [];
   const answers: unknown[] = [];
   const before = control();
+  if (mode === "fresh") engine = await forget(engine);
   for (const call of session) {
-    // "forgetful": every request meets an engine that has read nothing yet.
-    if (mode === "forgetful") engine = await create();
+    if (mode === "forgetful") engine = await forget(engine);
     t = performance.now();
     answers.push(await run(engine, call));
     const ms = performance.now() - t;
@@ -77,4 +96,5 @@ for (let pass = 0; pass < repeats; pass++) {
   answers.forEach(record);
   if (pass === 0) console.log(JSON.stringify({ digest: digest.copy().digest("hex") }));
 }
-console.log(JSON.stringify({ start, passes, ops: session.map((c) => c.op) }));
+const tasks: number[] = engine.model.backend?.tasks ?? [];
+console.log(JSON.stringify({ start, passes, ops: session.map((c) => c.op), tasks }));

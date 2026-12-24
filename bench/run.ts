@@ -3,6 +3,7 @@
  *
  * Replays a recorded writing session (session.json: every request the app sent its worker)
  * on the original engine and on the one in this folder, in fresh processes, taking turns.
+ * HELPERS=n sets how many threads help the main one; the app uses 3 on most computers.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -23,7 +24,10 @@ function replay(root: string, repeats: number, mode = "session") {
     maxBuffer: 1 << 28,
   });
   const [head, body] = out.trim().split("\n").map((line) => JSON.parse(line));
-  return { digest: head.digest as string, ...(body as { start: number; passes: Pass[]; ops: string[] }) };
+  return {
+    digest: head.digest as string,
+    ...(body as { start: number; passes: Pass[]; ops: string[]; tasks: number[] }),
+  };
 }
 
 const at = (xs: number[], q: number) => {
@@ -37,22 +41,29 @@ const add = (name: string, side: 0 | 1, ms: number) => {
   if (!rows.has(name)) rows.set(name, [[], []]);
   rows.get(name)![side].push(ms);
 };
-const digests = new Set<string>();
+const digests = [new Set<string>(), new Set<string>()];
+let exact: string[];
+let tasks: number[] = [];
 try {
   for (let round = 0; round < rounds; round++) {
     for (const side of round % 2 ? ([1, 0] as const) : ([0, 1] as const)) {
       const root = side ? here : old;
-      const { digest, start, passes, ops } = replay(root, side ? 12 : 3);
-      digests.add(digest);
+      const { digest, start, passes, ops, ...rest } = replay(root, side ? 12 : 3);
+      digests[side].add(digest);
+      if (side) tasks = rest.tasks;
       add("start the engine", side, start);
       add("session, cold process", side, passes[0].total);
+      add("start and cold session", side, start + passes[0].total);
       for (const pass of passes) add("control (untouched code)", side, pass.control);
+      const fresh = replay(root, side ? 12 : 3, "fresh").passes.slice(1);
+      for (const pass of fresh) add("session, warm but nothing read yet", side, pass.total);
       for (const pass of passes.slice(1)) add("session, repeated", side, pass.total);
       const alone = replay(root, side ? 4 : 2, "forgetful").passes.at(-1)!;
-      add("session, nothing remembered", side, alone.total);
+      add("session, forgetting every request", side, alone.total);
       alone.requests.forEach((ms, i) => add(`  one ${ops[i]}, nothing remembered`, side, ms));
     }
   }
+  exact = [old, here].map((root) => replay(root, 1, "exact").digest);
 } finally {
   rmSync(old, { recursive: true, force: true });
 }
@@ -63,9 +74,17 @@ for (const [name, [a, b]] of rows) {
   const ratio = at(a, 0.5) / at(b, 0.5);
   console.log(name.padEnd(36), f(at(a, 0.5)), f(at(a, 0.95)), "  ", f(at(b, 0.5)), f(at(b, 0.95)), `  ${ratio.toFixed(ratio < 10 ? 2 : 0)}x`);
 }
+if (tasks.length > 1) {
+  const total = tasks.reduce((a, b) => a + b);
+  console.log(`\nWork done by each thread: ${tasks.map((n) => `${((100 * n) / total).toFixed(0)} %`).join(", ")}`);
+}
+const same = exact[0] === exact[1] && digests.every((d) => d.size === 1);
 console.log(
-  digests.size === 1
-    ? `\nSame answers, to the last bit: sha256 ${[...digests][0]}`
-    : `\nDIFFERENT ANSWERS: ${[...digests].join(" ")}`
+  same
+    ? `\nSame answers, to the last bit: sha256 ${exact[0]}`
+    : `\nDIFFERENT ANSWERS: ${[...exact, ...digests[0], ...digests[1]].join(" ")}`
 );
-if (digests.size !== 1) process.exitCode = 1;
+if (same && [...digests[0]][0] !== [...digests[1]][0]) {
+  console.log("With this machine's own Math.exp, the last digits differ: test/fdlibm.ts says why.");
+}
+if (!same) process.exitCode = 1;

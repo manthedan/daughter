@@ -1,5 +1,5 @@
-import type { Backend } from "./backend.ts";
-import { POEM_START, UNKNOWN, type Distribution } from "./daughter.ts";
+import { UNKNOWN, type Distribution, type SampleOptions } from "./backend.ts";
+import { POEM_START } from "./daughter.ts";
 import type { StopMode } from "../types.ts";
 
 /** The random numbers of OpenAI's sampler page, so a seed gives the same poem in both. */
@@ -13,27 +13,18 @@ export function generator(seed: number): () => number {
   };
 }
 
-export interface SampleOptions {
-  temperature: number;
-  topP: number;
-  minP: number;
-  topK: number;
-  repetitionPenalty: number;
-}
-
-/** Draw one character id. `recent` is what the repetition penalty looks at. */
+/** Draw one character id: `Backend.sample` in TypeScript. */
 export function sample(
   dist: Distribution,
   opts: SampleOptions,
-  recent: ReadonlySet<number>,
-  rand: () => number,
-  maths: Pick<Backend, "exp" | "log">
+  recent: readonly number[],
+  random: number
 ): number {
-  const logp = Float32Array.from(maths.log(dist.p));
+  const logp = dist.detail!.logs.slice();
   logp[UNKNOWN] = -Infinity;
   if (opts.repetitionPenalty !== 1) {
     // Log-probabilities are never positive, so multiplying lowers them.
-    for (const id of recent) if (id > UNKNOWN) logp[id] *= opts.repetitionPenalty;
+    for (const id of new Set(recent)) if (id > UNKNOWN) logp[id] *= opts.repetitionPenalty;
   }
 
   let best = 0;
@@ -43,8 +34,7 @@ export function sample(
   if (opts.temperature <= 0) return best;
 
   const weights = new Float64Array(logp.length);
-  for (let i = 0; i < weights.length; i++) weights[i] = (logp[i] - max) / opts.temperature;
-  weights.set(maths.exp(weights));
+  for (let i = 0; i < weights.length; i++) weights[i] = Math.exp((logp[i] - max) / opts.temperature);
   let total = weights.reduce((a, b) => a + b, 0);
 
   if (opts.minP > 0 || opts.topP < 1 || opts.topK > 0) {
@@ -66,7 +56,7 @@ export function sample(
     total = weights.reduce((a, b) => a + b, 0);
   }
 
-  let draw = rand() * total;
+  let draw = random * total;
   for (let i = 0; i < weights.length; i++) {
     draw -= weights[i];
     if (draw < 0) return i;

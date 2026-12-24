@@ -3,7 +3,9 @@
  * pointer. It follows the JavaScript on OpenAI's sampler page, sum by sum. Browsers that
  * have WebAssembly use `simd.ts` instead, and the tests hold the two to the same bits.
  */
-import { BATCH, JOB, type Backend, type DaughterConfig, type Distribution } from "./backend.ts";
+import { BATCH, JOB, TOP, UNKNOWN } from "./backend.ts";
+import type { Backend, DaughterConfig, Distribution, Draws } from "./backend.ts";
+import { sample } from "./sampling.ts";
 import type { Tensor } from "./safetensors.ts";
 
 function matvec(m: Float32Array, v: Float64Array, out: Float64Array): void {
@@ -39,7 +41,10 @@ interface QKV {
 export class Plain implements Backend {
   readonly slots: number;
   readonly jobs: Int32Array;
+  readonly targets: Int32Array;
   readonly paths: Int32Array;
+  readonly drawn = new Int32Array(BATCH);
+  readonly sample = sample;
   private readonly config: DaughterConfig;
   private readonly w: Record<string, Float32Array>;
   private readonly embed: Float64Array[];
@@ -56,7 +61,6 @@ export class Plain implements Backend {
   private readonly final: Float64Array;
   /** The first layer sees a bare character, so its q, k and v depend on nothing else. */
   private readonly first: QKV[][];
-  private readonly scratch: Float64Array;
 
   constructor(tensors: Record<string, Tensor>, config: DaughterConfig, slots: number) {
     const { width: W, layers, heads, period } = config;
@@ -64,6 +68,7 @@ export class Plain implements Backend {
     this.config = config;
     this.slots = slots;
     this.jobs = new Int32Array(slots * JOB);
+    this.targets = new Int32Array(BATCH * JOB);
     this.paths = new Int32Array(BATCH * period);
     this.w = Object.fromEntries(Object.entries(tensors).map(([name, t]) => [name, t.data]));
     this.embed = this.buildEmbedding("input");
@@ -74,7 +79,6 @@ export class Plain implements Backend {
     this.handOver = new Float64Array((slots * (nAtt + 1) * W) / 2);
     this.final = new Float64Array(slots * W);
     this.first = [];
-    this.scratch = new Float64Array(config.vocab);
   }
 
   /** Each character's vector is its own plus a projection of a fixed descriptor. */
@@ -100,7 +104,20 @@ export class Plain implements Backend {
     return { q, k, v };
   }
 
-  read(count: number): void {
+  answer(reads: number, shifts: readonly number[], detail: boolean, draws: Draws | null): Distribution[] {
+    this.read(reads);
+    return shifts.map((shift, n) => {
+      const dist = this.odds(n, shift, detail);
+      if (draws && draws.randoms[n] >= 0) {
+        const [size, path] = this.targets.subarray(n * JOB + 3);
+        const recent = Array.from(this.paths.subarray(path, path + size), (slot) => this.ids[slot]);
+        this.drawn[n] = this.sample(dist, draws.opts, recent, draws.randoms[n]);
+      }
+      return dist;
+    });
+  }
+
+  private read(count: number): void {
     const { width: W, layers, heads } = this.config;
     const h = new Float64Array(W);
     const v = new Float64Array(W);
@@ -189,50 +206,55 @@ export class Plain implements Backend {
     return scores;
   }
 
-  odds(count: number, shifts: readonly number[]): Distribution[] {
+  private odds(target: number, shift: number, detail: boolean): Distribution {
     const { width: W, vocab: V, layers, heads } = this.config;
-    return Array.from({ length: count }, (_, job) => {
-      const [, slot, , size, path] = this.jobs.subarray(job * JOB, (job + 1) * JOB);
-      const h = this.final.subarray(slot * W, (slot + 1) * W);
-      const both = new Float64Array(V + size);
-      for (let i = 0; i < V; i++) {
-        const row = this.unembed[i];
-        let sum = 0;
-        for (let j = 0; j < W; j++) sum += row[j] * h[j];
-        both[i] = sum + this.w.bias[(size - 1) * V + i];
-      }
-      const q = new Float64Array(W);
-      matvec(this.w["pointer.q"], h, q);
-      const raw = this.affinity(q, layers * heads, heads, size, path);
-      for (let i = 0; i < size; i++) both[V + i] = raw[i] + shifts[job];
-      softmaxInPlace(both);
+    const [, slot, , size, path] = this.targets.subarray(target * JOB, (target + 1) * JOB);
+    const h = this.final.subarray(slot * W, (slot + 1) * W);
+    const both = new Float64Array(V + size);
+    for (let i = 0; i < V; i++) {
+      const row = this.unembed[i];
+      let sum = 0;
+      for (let j = 0; j < W; j++) sum += row[j] * h[j];
+      both[i] = sum + this.w.bias[(size - 1) * V + i];
+    }
+    const q = new Float64Array(W);
+    matvec(this.w["pointer.q"], h, q);
+    const raw = this.affinity(q, layers * heads, heads, size, path);
+    for (let i = 0; i < size; i++) both[V + i] = raw[i] + shift;
+    softmaxInPlace(both);
 
-      const p = both.slice(0, V);
-      const pointer = both.slice(V);
-      const copied = new Float64Array(V);
-      let copyMass = 0;
-      for (let i = 0; i < size; i++) {
-        copied[this.ids[this.paths[path + i]]] += pointer[i];
-        copyMass += pointer[i];
-      }
-      for (let i = 0; i < V; i++) p[i] += copied[i];
-      return { p, copied, copyMass, pointer };
-    });
+    const p = both.slice(0, V);
+    const pointer = both.slice(V);
+    const copied = new Float64Array(V);
+    let copyMass = 0;
+    for (let i = 0; i < size; i++) {
+      copied[this.ids[this.paths[path + i]]] += pointer[i];
+      copyMass += pointer[i];
+    }
+    for (let i = 0; i < V; i++) p[i] += copied[i];
+    let entropy = 0;
+    if (detail) for (let i = 0; i < V; i++) if (p[i] > 0) entropy -= p[i] * Math.log2(p[i]);
+    return {
+      p,
+      copied,
+      copyMass,
+      pointer,
+      top: this.likeliest(p),
+      detail: detail ? { logs: Float32Array.from(p, Math.log), entropy } : null,
+      gone: false,
+    };
   }
 
-  exp(xs: Float64Array): Float64Array {
-    for (let i = 0; i < xs.length; i++) this.scratch[i] = Math.exp(xs[i]);
-    return this.scratch.subarray(0, xs.length);
-  }
-
-  log(xs: Float64Array): Float64Array {
-    for (let i = 0; i < xs.length; i++) this.scratch[i] = Math.log(xs[i]);
-    return this.scratch.subarray(0, xs.length);
-  }
-
-  entropyBits(p: Float64Array): number {
-    let h = 0;
-    for (let i = 0; i < p.length; i++) if (p[i] > 0) h -= p[i] * Math.log2(p[i]);
-    return h;
+  private likeliest(p: Float64Array): Int32Array {
+    const top: number[] = [];
+    let least = -1;
+    for (let id = 0; id < p.length; id++) {
+      if (id === UNKNOWN || (top.length === TOP && p[id] <= least)) continue;
+      let at = top.length < TOP ? top.length : TOP - 1;
+      for (; at > 0 && p[top[at - 1]] < p[id]; at--) top[at] = top[at - 1];
+      top[at] = id;
+      least = p[top[top.length - 1]];
+    }
+    return Int32Array.from(top);
   }
 }

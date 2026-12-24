@@ -57,6 +57,10 @@ To also compare the model with OpenAI's original code, save the [sampler page](h
 DAUGHTER_PAGE=/path/to/index.html npm test
 ```
 
+The model's arithmetic is in `kernel/kernel.rs`. After changing it, run `npm run kernel`, which needs Rust with the `wasm32-unknown-unknown` target. The same arithmetic in TypeScript, `src/engine/plain.ts`, is what the tests compare it with, and what browsers without WebAssembly SIMD use.
+
+`npm run bench` replays a recorded writing session on this version and on the first one, and compares every answer.
+
 ## Credits and licences
 
 - **App:** adapted from [Inky](https://github.com/deepfates/inky), MIT. See [LICENSE](LICENSE).

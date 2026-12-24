@@ -11,14 +11,12 @@
  * window. So all texts live in one tree, and a beginning they share is read once: by the
  * branches of one request, and by every later request.
  */
-import { BATCH, JOB, type Backend, type DaughterConfig, type Distribution } from "./backend.ts";
+import { BATCH, JOB, UNKNOWN } from "./backend.ts";
+import type { Backend, DaughterConfig, Distribution, Draws } from "./backend.ts";
 import type { Tensor } from "./safetensors.ts";
 import { windowStart } from "./window.ts";
 
-export type { DaughterConfig, Distribution };
-
 export const POEM_START = 0; // "~"
-export const UNKNOWN = 1; // "＊", stands in for characters outside the vocabulary
 
 /** A character in one particular window. */
 interface Place {
@@ -31,6 +29,8 @@ interface Place {
   slot: number;
   /** When it was last needed. */
   used: number;
+  /** Odds that have been worked out here, by copy setting. */
+  odds: Map<number, Distribution>;
 }
 
 const place = (id: number, before: Place | null, used: number): Place => ({
@@ -40,6 +40,7 @@ const place = (id: number, before: Place | null, used: number): Place => ({
   after: new Map(),
   slot: -1,
   used,
+  odds: new Map(),
 });
 
 function checkShapes(tensors: Record<string, Tensor>, config: DaughterConfig): void {
@@ -70,7 +71,7 @@ function checkShapes(tensors: Record<string, Tensor>, config: DaughterConfig): v
   }
 }
 
-/** Slots for about 25 full windows; each takes 13 kB. */
+/** Slots for 24 full windows; each takes about 16 kB. */
 const SLOTS = 3072;
 
 export class Daughter {
@@ -108,7 +109,9 @@ export class Daughter {
   }
 
   encode(text: string): number[] {
-    return Array.from(text, (ch) => this.ids.get(ch) ?? UNKNOWN);
+    const ids: number[] = [];
+    for (const ch of text) ids.push(this.ids.get(ch) ?? UNKNOWN);
+    return ids;
   }
 
   has(ch: string): boolean {
@@ -136,42 +139,76 @@ export class Daughter {
 
   /**
    * Next-character odds for several texts at once. `copies` multiplies the odds of copying
-   * against writing afresh: 1 is the model as trained, 0 forbids copying.
+   * against writing afresh: 1 is the model as trained, 0 forbids copying. Use the answers
+   * at once: when many others have been given, their memory is used again.
    */
-  next(contexts: readonly Context[], copies: readonly number[]): Distribution[] {
-    const { period } = this.config;
+  next(contexts: readonly Context[], copies: readonly number[], detail = false): Distribution[] {
+    return this.ask(contexts, copies, detail, null);
+  }
+
+  /** The same in detail, and for each text a character drawn from its odds; see `Draws`. */
+  draw(contexts: readonly Context[], copies: readonly number[], draws: Draws) {
+    const ids = Array<number>(contexts.length).fill(-1);
+    const dists = this.ask(contexts, copies, true, draws, ids);
+    const { opts, randoms } = draws;
+    contexts.forEach((ctx, n) => {
+      if (ids[n] >= 0 || randoms[n] < 0) return;
+      ids[n] = this.backend.sample(dists[n], opts, opts.repetitionPenalty === 1 ? [] : ctx.ids(), randoms[n]);
+    });
+    return { dists, ids };
+  }
+
+  private ask(
+    contexts: readonly Context[],
+    copies: readonly number[],
+    detail: boolean,
+    draws: Draws | null,
+    drawn: number[] = []
+  ): Distribution[] {
+    const { backend, config } = this;
     // Together their windows have to fit in memory, or one would push out another.
-    const batch = Math.min(BATCH, Math.floor(this.backend.slots / period));
-    const all: Distribution[] = [];
-    for (let i = 0; i < contexts.length; i += batch) {
-      const targets = contexts.slice(i, i + batch).map((ctx) => ctx.at);
-      this.recall(targets);
-      targets.forEach((at, n) => this.job(n, at, n * period));
+    const batch = Math.min(BATCH, Math.floor(backend.slots / config.period));
+    const known = contexts.map(({ at }, n) => at.odds.get(copies[n]));
+    const open = (n: number) => known[n] === undefined || known[n].gone || (detail && !known[n].detail);
+    for (;;) {
+      const some: number[] = [];
+      for (let n = 0; n < contexts.length && some.length < batch; n++) if (open(n)) some.push(n);
+      if (some.length === 0) return known as Distribution[];
+      const reads = this.recall(some.map((n) => contexts[n].at));
+      some.forEach((n, b) => this.job(backend.targets, b, contexts[n].at, b * config.period));
       // Math.log(0) is -Infinity, which softmax turns into 0.
-      all.push(...this.backend.odds(targets.length, copies.slice(i, i + batch).map(Math.log)));
+      const shifts = some.map((n) => Math.log(copies[n]));
+      const randoms = draws && some.map((n) => draws.randoms[n]);
+      const dists = backend.answer(reads, shifts, detail, draws && { opts: draws.opts, randoms: randoms! });
+      some.forEach((n, b) => {
+        known[n] = dists[b];
+        if (draws && draws.randoms[n] >= 0) drawn[n] = backend.drawn[b];
+        contexts[n].at.odds.set(copies[n], dists[b]);
+      });
     }
-    return all;
   }
 
-  private job(n: number, at: Place, path: number): void {
-    const { jobs } = this.backend;
-    jobs[n * JOB] = at.id;
-    jobs[n * JOB + 1] = at.slot;
-    jobs[n * JOB + 2] = at.size > 1 ? at.before!.slot : -1;
-    jobs[n * JOB + 3] = at.size;
-    jobs[n * JOB + 4] = path;
+  private job(list: Int32Array, n: number, at: Place, path: number): void {
+    list[n * JOB] = at.id;
+    list[n * JOB + 1] = at.slot;
+    list[n * JOB + 2] = at.size > 1 ? at.before!.slot : -1;
+    list[n * JOB + 3] = at.size;
+    list[n * JOB + 4] = path;
   }
 
-  /** Write down the paths to `targets`, and read whatever on them is not in memory. */
-  private recall(targets: readonly Place[]): void {
+  /**
+   * Write down the paths to `targets`, and as jobs whatever on them is not in memory.
+   * Returns the number of jobs.
+   */
+  private recall(targets: readonly Place[]): number {
     const { period } = this.config;
-    const { paths } = this.backend;
+    const { jobs, paths } = this.backend;
     const now = ++this.clock;
     const missing: Place[] = [];
     const pathOf: number[] = [];
-    targets.forEach((target, n) => {
+    for (let n = 0; n < targets.length; n++) {
       const first = missing.length;
-      for (let at = target; at.size > 0; at = at.before!) {
+      for (let at = targets[n]; at.size > 0; at = at.before!) {
         if (at.slot < 0 && at.used !== now) {
           missing.push(at);
           pathOf.push(n * period);
@@ -179,9 +216,10 @@ export class Daughter {
         at.used = now;
       }
       // Collected back to front, but a character can only be read after those before it.
-      const run = missing.splice(first).reverse();
-      missing.push(...run);
-    });
+      for (let i = first, j = missing.length - 1; i < j; i++, j--) {
+        [missing[i], missing[j]] = [missing[j], missing[i]];
+      }
+    }
     if (missing.length > this.free.length) this.forget(missing.length);
     for (const at of missing) {
       at.slot = this.free.pop()!;
@@ -192,12 +230,11 @@ export class Daughter {
         this.places.push(at);
       }
     }
-    targets.forEach((target, n) => {
-      for (let at = target; at.size > 0; at = at.before!) paths[n * period + at.size - 1] = at.slot;
-    });
-    if (missing.length === 0) return;
-    missing.forEach((at, n) => this.job(n, at, pathOf[n]));
-    this.backend.read(missing.length);
+    for (let n = 0; n < targets.length; n++) {
+      for (let at = targets[n]; at.size > 0; at = at.before!) paths[n * period + at.size - 1] = at.slot;
+    }
+    for (let n = 0; n < missing.length; n++) this.job(jobs, n, missing[n], pathOf[n]);
+    return missing.length;
   }
 
   /**
@@ -213,6 +250,7 @@ export class Daughter {
       const old = byAge[n];
       if (old.slot >= 0) this.free.push(old.slot);
       old.slot = -1;
+      old.odds.clear();
       if (old.before!.after.get(old.id) === old) old.before!.after.delete(old.id);
     }
     this.places = byAge.slice(n);
@@ -260,8 +298,8 @@ export class Context {
   }
 
   /** Next-character odds; see `Daughter.next`. */
-  next(copy = 1): Distribution {
+  next(copy = 1, detail = false): Distribution {
     if (this.size === 0) throw new Error("Nothing has been read yet");
-    return this.model.next([this], [copy])[0];
+    return this.model.next([this], [copy], detail)[0];
   }
 }

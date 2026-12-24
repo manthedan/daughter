@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Eye, GitBranch, Layers, Play, Sliders, Square } from "lucide-react";
 import { fetchCone, probeNext, streamGenerate } from "../api";
-import { UNKNOWN } from "../engine/daughter";
+import { UNKNOWN } from "../engine/backend";
 import { GLOSSES } from "../lang/gloss";
 import {
   COPY_LANES,
