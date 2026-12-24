@@ -3,6 +3,7 @@
  * an edit writes only what changed.
  */
 import type { LoomNode, LoomTree, TreeSummary } from "./types";
+import { getLineageText } from "./utils/tree";
 
 type TreeRecord = TreeSummary & { rootId: string; activeNodeId: string; rev?: number };
 type NodeRecord = { treeId: string; id: string; node: LoomNode };
@@ -96,7 +97,7 @@ export function summarize(tree: LoomTree, updatedAt = nowSeconds()): TreeSummary
   return {
     id: tree.id,
     title: tree.title,
-    preview: (tree.nodes[tree.rootId]?.text ?? "").slice(0, 120),
+    preview: getLineageText(tree, tree.activeNodeId).slice(0, 120),
     nodeCount: Object.keys(tree.nodes).length,
     createdAt: tree.createdAt,
     updatedAt,

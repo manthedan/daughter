@@ -17,6 +17,7 @@ export default defineConfig({
   base: "./", // works from any folder of a static host
   plugins: [react()],
   worker: { format: "es" },
+  build: { rollupOptions: { input: ["index.html", "loom.html"] } },
   server,
   preview: server,
 });
