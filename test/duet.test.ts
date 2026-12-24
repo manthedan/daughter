@@ -88,7 +88,6 @@ test("her lines in English", () => {
     "我唱我唱。": "I sing, I sing.",
     "你知道呢。": "You know…",
     "我也要嗎。": "Do I want it too?",
-    "我們說好的。": "We say, good.",
     "你的名字嗎？": "Your name?",
     "還沒有人？": "No one yet?",
     "你在唱什麼？": "What are you singing?",
@@ -97,8 +96,25 @@ test("her lines in English", () => {
     "如夢。": "Like a dream.",
     "我記得你曾有我。": "I remember you once had me.",
     "她曾在這裏。": "She was once here.",
+    "我想起你。": "I think of you.",
+    "我夢見你。": "I dream of you.",
+    "我想了嗎？": "Did I think?",
+    "你給我的。": "What you give me.",
+    "還給我的。": "Give it back to me.",
+    "又又來了。": "Come again.",
+    "春天來時，我唱。": "When spring comes, I sing.",
+    "你不記得我了。": "You do not remember me any more.",
+    "我也是誰？": "Who am I too?",
   };
-  for (const [zh, en] of Object.entries(readings)) assert.equal(readSentence(zh).text, en, zh);
+  for (const [zh, en] of Object.entries(readings)) {
+    const { text, whole, clumsy } = readSentence(zh);
+    assert.deepEqual([text, whole, clumsy], [en, true, false], zh);
+  }
+  // Understood, but the rules know that this is no good English.
+  for (const zh of ["年年都愛你。", "我的名字的。", "你說來。", "我也愛了。", "你來的聲音。", "也不知道。", "我們說好的。"]) {
+    const { text, whole, clumsy } = readSentence(zh);
+    assert.deepEqual([whole, clumsy], [true, true], `${zh} ${text}`);
+  }
 });
 
 test("any text at all is read without loss, line by line", () => {

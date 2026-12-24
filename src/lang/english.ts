@@ -16,7 +16,7 @@ const entries = (table: string) =>
     return [e.slice(0, at), e.slice(at + 1)] as const;
   });
 for (const [zh, en] of entries(`
-來了 here now|還給我 give it back to me|還給你 I give it back to you|我來年 I, next year|你來年 you, next year|愛你的 yours, with love|也愛你的 yours too, with love|我愛你的 my love for you|我也愛你的 my love for you, too|朝霜雪 morning frost and snow|點 a dot|聲 a voice|還來 still coming|我來了 I'm here|你來了 you're here|我也來了 I'm here too|你也來了 you're here too|我還來了 I came all the same
+來了 here now|還給我 give it back to me|還給你 I give it back to you|你記得我幾年 how many years will you remember me?|我還你 I give it back to you|我來年 I, next year|你來年 you, next year|愛你的 yours, with love|也愛你的 yours too, with love|我愛你的 my love for you|我也愛你的 my love for you, too|朝霜雪 morning frost and snow|點 a dot|歌 a song|聲 a voice|還來 still coming|我來了 I'm here|你來了 you're here|我也來了 I'm here too|你也來了 you're here too|我還來了 I came all the same
 你來了嗎 are you here?|來了嗎 here yet?|我來了嗎 am I here?|來了沒有 here yet?|我來了沒有 am I here yet?|唱了沒有 has it been sung?|我唱了沒有 have I sung?|月兒來了 the moon is here
 來得及 there is still time|我來的 I came|你來的 you came|我來的了 I came|我來的嗎 did I come?|你來的嗎 did you come?|你來的那年 the year you came|我來的那年 the year I came
 誰 who|還是誰 who still?|是誰 who is it?|你是誰 who are you?|我是誰 who am I?|誰來 who comes?|誰來愛我 who comes to love me?|誰來愛你 who comes to love you?
@@ -165,6 +165,7 @@ function nouns(s: string, deep = 0): Noun[] {
       let m = Math.min(4, rest.length);
       const fits = (zh: string) => Object.hasOwn(THINGS, zh) && zh !== "時候" && (de === 1 || !Object.hasOwn(WHEN, zh));
       while (m > 0 && !fits(rest.slice(0, m))) m--;
+      if (!de && /^夢[見到]/.test(rest)) break; // "I dream of", not "my dream sees"
       if (m === 0) {
         if (de && owner.own) found.push({ ...thing(owner.own, owner.length + 1) });
         break;
@@ -193,6 +194,8 @@ interface Clause {
   text: string;
   question: boolean;
   subject: boolean;
+  /** A time or a "not" with nobody it belongs to: "year after year come". */
+  bare: boolean;
 }
 
 /** `do`, put together for one subject and tense. */
@@ -213,7 +216,9 @@ function predicate(
   const is3 = who?.be === "is";
   const mid = (["all", "still", "once", "truly", "always", "only", "softly", "slowly"] as Adverb[]).filter(has).join(" ");
   const inner = [has("come") ? "come to" : "", has("want") ? "want to" : ""].filter(Boolean).join(" ");
-  const tail = [after, has("again") ? "again" : "", has("together") ? "together" : "", has("already") && tense !== "past" ? "already" : "", has("too") ? "too" : "", has("then") ? "then" : ""].filter(Boolean).join(" ");
+  const tail = [after, has("again") ? "again" : "", has("together") ? "together" : "", has("already") && tense !== "past" ? "already" : "", has("too") ? "too" : "", has("then") ? "then" : ""]
+    .filter((word, i) => word && (i === 0 || !after.endsWith(word)))
+    .join(" ");
   const not = has("not") || has("never");
   if (has("dont")) return ["don't", mid, forms[0], tail].filter(Boolean).join(" ");
   if (bare && !not && !has("will") && !has("can")) return [s && who!.o, mid, inner, forms[0], tail].filter(Boolean).join(" ");
@@ -256,7 +261,7 @@ function clause(s: string, deep = 0, bare = false): Clause | null {
   if (!s || deep > 3 || s.length > 14) return null;
   if (deep > 0 && !bare && BOOK.has(s) && !/^(the|a|an|one|to) /.test(BOOK.get(s)!) && /^(我|你|妳|她|花|月|春|風|雪)/.test(s)) {
     const text = BOOK.get(s)!;
-    return { text, question: text.endsWith("?"), subject: true };
+    return { text, question: text.endsWith("?"), subject: true, bare: false };
   }
   let body = s;
   let when = "";
@@ -287,6 +292,7 @@ function clause(s: string, deep = 0, bare = false): Clause | null {
     text: [when && !asks ? when + (subject ? "," : "") : "", /[呀啊兮]/.test(end) && deep === 0 ? "oh," : "", text, when && asks ? when : "", /呢/.test(end) && deep === 0 ? "…" : ""].filter(Boolean).join(" ").replace(" …", "…"),
     question: asks || /^(who|whose)\b/.test(text),
     subject,
+    bare: !subject && (when !== "" || /^(oh, )?not /.test(text)),
   });
 
   const subjects: (Noun | null)[] = [...nouns(body, deep), null];
@@ -323,7 +329,7 @@ function verbPhrase(who: Noun | null, s: string, adverbs: readonly Adverb[], moo
   if (!s) return null;
   const { done, asks, ahead, deep, bare } = mood;
   for (const [zh, adverb] of ADVERBS) {
-    if (!s.startsWith(zh) || s.length === zh.length || adverbs.length > 3 || s.startsWith("還給")) continue;
+    if (!s.startsWith(zh) || s.length === zh.length || adverbs.length > 3 || /^(還給|想起|想念)/.test(s)) continue;
     const text = verbPhrase(who, s.slice(zh.length), adverbs.includes(adverb) ? adverbs : [...adverbs, adverb], mood);
     if (text !== null) return text;
   }
@@ -344,6 +350,7 @@ function verbPhrase(who: Noun | null, s: string, adverbs: readonly Adverb[], moo
     }
   }
   if (s[0] === "是" && s.length > 1) {
+    if (s === "是誰") return join(who ? `who ${who.be} ${who.s}` : "who is it", adverbs.includes("too") ? "too" : "");
     const what = nouns(s.slice(1), deep).find((n) => n.length === s.length - 1);
     if (what) return say(BE, what.o, "now");
     if (Object.hasOwn(QUALITIES, s.slice(1).replace(/的$/, ""))) return say(BE, QUALITIES[s.slice(1).replace(/的$/, "")], "now");
@@ -363,10 +370,10 @@ function verbPhrase(who: Noun | null, s: string, adverbs: readonly Adverb[], moo
     if (after === null) continue;
     if (who?.own && rest && who.o === after) after = who.s === "I" ? "myself" : who.s === "we" ? "ourselves" : `${who.p}self`;
     else if (who?.own && verb.link && after === `${verb.link} ${who.o}`) after = `${verb.link} ${who.s === "I" ? "my" : who.p}self`;
-    if (past && verb.state && !verb.zh.startsWith("忘")) return say(verb.forms, join(after, "now"), "now");
+    if (verb.zh === "想" && !after) return say(THINK, "", past ? "past" : "now");
+    if (past && verb.state && !verb.zh.startsWith("忘")) return say(verb.forms, join(after, adverbs.includes("not") ? "any more" : "now"), "now");
     if (past && verb.takes.includes("i") && who?.s !== "who") return say([verb.forms[0], verb.forms[1], verb.since, verb.forms[3]], after, "since");
     if (verb.zh === "要" && !after) after = "it";
-    if (verb.zh === "想" && !after) return say(THINK, "", past ? "past" : "now");
     return say(verb.forms, after, past ? "past" : "now");
   }
   return null;
@@ -394,6 +401,7 @@ function objects(verb: Verb, s: string, deep: number): string | null {
   const things = nouns(s, deep);
   const whole = things.find((n) => n.length === s.length);
   if (whole) {
+    if (/給$/.test(verb.zh) && /的$/.test(s)) return null; // what I give you
     if (verb.zh === "給" && whole.own) return `it to ${whole.o}`;
     return linked(whole.o);
   }
@@ -427,6 +435,8 @@ function whenever(s: string): { text: string; rest: string } | null {
   if (!found || found.index === 0) return null;
   const before = s.slice(0, found.index);
   const rest = s.slice(found.index + found[0].length).replace(/^的$/, "");
+  const season = /^([春夏秋冬])天?來$/.exec(before);
+  if (season) return { text: `when ${THINGS[season[1]]?.[0] ?? "it"} comes`, rest };
   const that = clause(before);
   if (that && !that.question) return { text: that.subject ? `when ${that.text}` : `when I ${that.text}`, rest };
   const n = nouns(before).find((x) => x.length === before.length || before[x.length] === "的");
@@ -437,6 +447,8 @@ export interface Reading {
   text: string;
   /** Whether it was understood as a whole, not just word by word. */
   whole: boolean;
+  /** Understood, but probably no good English: "year after year love you", and most long lines. */
+  clumsy?: boolean;
 }
 
 const readings = new Map<string, Reading>();
@@ -447,17 +459,29 @@ function repeated(s: string): Reading | null {
   for (let n = 2; n <= chars.length / 2; n++) {
     const once = chars.slice(0, n).join("");
     if (BOOK.has(s) || chars.length % n || once.repeat(chars.length / n) !== s) continue;
-    const { text, whole } = readPhrase(once);
-    return { text: Array(chars.length / n).fill(text).join(", ").replace(/\?,/g, ","), whole };
+    const { text, ...rest } = readPhrase(once);
+    return { text: Array(chars.length / n).fill(text).join(", ").replace(/\?,/g, ","), ...rest };
   }
   return null;
 }
+
+/** The rules are good at lines of up to so many characters. */
+const SURE = 7;
+
+/** English that no rule should be proud of: 'I say "come"', "my name's own", "the voice you come". */
+const CLUMSY = new RegExp(
+  [
+    `"|'s? own\\b|'s one\\b|\\bnow too\\b|^what .* too$|\\bwhom\\b|, say$|.\\bhow (?:many|much)\\b|\\b(too|again|still|the) \\1\\b`,
+    `\\b(the|my|your) (?!year|day|night|spring|autumn|road|dream|time|place)[a-z]+ (I|you|she|he|we|they) (come|came|go|went|return|sleep|wake|am here|are here|is here)\\b`,
+  ].join("|"),
+);
 
 /** One phrase: the text between two punctuation marks. */
 export function readPhrase(s: string): Reading {
   const known = readings.get(s);
   if (known) return known;
   const reading = repeated(s) ?? understand(s) ?? pieces(s);
+  if (!BOOK.has(s) && CLUMSY.test(reading.text)) reading.clumsy = true;
   if (readings.size > 4000) readings.clear();
   readings.set(s, reading);
   return reading;
@@ -485,7 +509,7 @@ function understand(s: string): Reading | null {
   const that = clause(s);
   // "The song you sing" is a thing, but "you hear my voice" is not.
   if (that && !(noun && noun.length === s.length && /的/.test(s) && !that.subject)) {
-    return { text: that.text + (that.question && !that.text.endsWith("?") ? "?" : ""), whole: true };
+    return { text: that.text + (that.question && !that.text.endsWith("?") ? "?" : ""), whole: true, clumsy: that.bare };
   }
   if (noun) return { text: noun.own && noun.length === 1 ? noun.o : noun.o, whole: true };
   if (Object.hasOwn(QUALITIES, s)) return { text: QUALITIES[s], whole: true };
@@ -498,7 +522,7 @@ function understand(s: string): Reading | null {
   if (tail) {
     const [, stem, end] = tail;
     const sentence = end === "的" ? clause(stem) : null;
-    if (sentence?.subject && !sentence.question) return { text: `what ${sentence.text}`, whole: true };
+    if (sentence?.subject && !sentence.question) return { text: `what ${sentence.text.replace(/\b(gives?|gave) it to /, "$1 ")}`, whole: true };
     const inner = understand(stem);
     if (inner && !/[?!]$/.test(inner.text)) {
       const owned = nouns(stem).find((n) => n.length === stem.length);
@@ -540,7 +564,7 @@ function pieces(s: string): Reading {
   const asks = best[chars.length].words.at(-1) === "is it?";
   const words = best[chars.length].words.filter((w, i) => i === 0 || !["'s", "done", "is it?"].includes(w));
   const text = words.join(", ").replace(/\?,/g, "?");
-  return { text: asks && !text.endsWith("?") ? `${text}?` : text, whole: best[chars.length].whole && words.length < 3 };
+  return { text: asks && !text.endsWith("?") ? `${text}?` : text, whole: best[chars.length].whole && words.length < 3, clumsy: words.length > 1 };
 }
 
 const MARKS: Record<string, string> = { "。": ".", "，": ",", "？": "?", "！": "!" };
@@ -569,10 +593,14 @@ export function readText(text: string): Line[] {
 export function readSentence(zh: string): Reading {
   let text = "";
   let whole = true;
+  let clumsy = false;
+  let made = 0; // characters whose English was put together, not looked up
   for (const [, phrase, mark] of zh.matchAll(/([^。，？！\n~ ]*)([。，？！\n~ ]|$)/g)) {
     if (phrase) {
       const read = readPhrase(phrase);
       whole &&= read.whole;
+      if (!BOOK.has(phrase)) made += Array.from(phrase).length;
+      clumsy ||= made > SURE || (read.clumsy ?? false);
       text += (text && !/\s$/.test(text) ? " " : "") + read.text;
     }
     const sign = MARKS[mark];
@@ -584,5 +612,5 @@ export function readSentence(zh: string): Reading {
     else text += sign;
   }
   text = text.replace(/\s+/g, " ").replace(/\bi\b/g, "I").trim();
-  return { text: text.replace(/^("?)([a-z])/, (_, q: string, c: string) => q + c.toUpperCase()), whole };
+  return { text: text.replace(/^("?)([a-z])/, (_, q: string, c: string) => q + c.toUpperCase()), whole, clumsy };
 }
