@@ -23,13 +23,13 @@ The app opens at <http://localhost:3840>. The model (2.6 MB) runs inside the bro
 
 `npm run model` saves a copy of the model in `public/model/`, and the app uses that instead of downloading. The Latin typefaces come from Google Fonts; without a network the app uses your system's fonts for them.
 
-Your writing stays in this browser, at this address. Open the document list and export a tree to back it up or move it.
+Your writing stays in this browser, at this address. Open the document list and export a tree to back it up or move it. If two tabs change the same document at once, both versions are kept.
 
 ## What you can do
 
 - **Write.** `Ctrl+Enter` (`⌘↵` on a Mac) writes four branches. `←` `→` choose one, `↓` steps in, `↑` goes back. Undo with `Ctrl+Z`.
 - **Start without a Chinese keyboard.** Use a ready-made opening, or *Find a character* to search by meaning or pinyin. The model knows 384 characters, all traditional. The editor offers the traditional form of simplified ones and names any the model does not know.
-- **Change one character.** Click it to see the alternatives with their odds, and pick one to branch from there.
+- **Change one character.** Click it to see the alternatives with their odds, and pick one to branch from there. With the keyboard: `Tab` to the text, arrow keys, `Enter`.
 - **Odds** and **Copied** colour the text by how likely each character was, and by how much of it was copied. In *Copied*, pointing at a character marks where it came from.
 - **Lookahead** (`]`) shows the likeliest next characters and how each might go on.
 - **Map** (`M`) shows the whole tree. **Inspect** (`I`) shows the next character's exact odds as you move the dials, the paths ahead, the text the model can see, and four versions with different amounts of copying.
@@ -45,6 +45,8 @@ The model loops easily: 我也愛你。我也愛你。 So the defaults were chos
 | **OpenAI**, the settings of its sampler page | 0.85 | none | as trained | 13.4% |
 
 In a blind comparison, two AI readers also preferred the default. Under *Settings*, the *OpenAI* preset brings back the settings of OpenAI's page, and with the same seed the same poems. *Pure* gives the model's own odds.
+
+Less copying has a price: the branches take up the words of your opening less often, 9% of them instead of 16% with OpenAI's settings. Raise *Copying* for more of that, and more repetition.
 
 ## How it differs from Inky
 
