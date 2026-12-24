@@ -23,31 +23,37 @@ interface SamplerBarProps {
   onStop: () => void;
 }
 
+const { temperature, minP, copy } = DEFAULT_SAMPLER;
 const PRESETS: { name: string; title: string; patch: Partial<SamplerConfig> }[] = [
   {
     name: "Default",
-    title: "The settings of OpenAI's sampler page (temperature 0.85, no cutoff)",
-    patch: { temperature: DEFAULT_SAMPLER.temperature, minP: 0, copy: 1, repetitionPenalty: 1 },
-  },
-  {
-    name: "Pure",
-    title: "The model's own odds, untouched (temperature 1, no cutoff)",
-    patch: { temperature: 1, minP: 0, copy: 1, repetitionPenalty: 1 },
+    title: `Varied, with few loops (temperature ${temperature}, Min-P ${minP}, copying ${copyLabel(copy)})`,
+    patch: { temperature, minP, copy, repetitionPenalty: 1 },
   },
   {
     name: "Steady",
-    title: "Keeps to likelier characters (temperature 0.7, Min-P 0.05)",
-    patch: { temperature: 0.7, minP: 0.05, copy: 1, repetitionPenalty: 1 },
+    title: "Keeps to likelier characters: more sense, fewer surprises (temperature 1, Min-P 0.07, copying ×¼)",
+    patch: { temperature: 1, minP: 0.07, copy: 0.25, repetitionPenalty: 1 },
   },
   {
-    name: "Fresh words",
-    title: "Copies less, so lines repeat themselves less (copying ×¼)",
-    patch: { temperature: 0.85, minP: 0.02, copy: 0.25, repetitionPenalty: 1 },
+    name: "Adventurous",
+    title: "Reaches for rarer characters (temperature 1.3, Min-P 0.05, copying ×½)",
+    patch: { temperature: 1.3, minP: 0.05, copy: 0.5, repetitionPenalty: 1 },
   },
   {
     name: "Refrain",
-    title: "Copies more, so phrases come back (copying ×4)",
-    patch: { temperature: 0.85, minP: 0.02, copy: 4, repetitionPenalty: 1 },
+    title: "Copies more, so phrases come back (temperature 1.15, Min-P 0.05, copying ×2)",
+    patch: { temperature: 1.15, minP: 0.05, copy: 2, repetitionPenalty: 1 },
+  },
+  {
+    name: "OpenAI",
+    title: "The settings of OpenAI's sampler page (temperature 0.85, no cutoff, copying as trained)",
+    patch: { temperature: 0.85, minP: 0, copy: 1, repetitionPenalty: 1 },
+  },
+  {
+    name: "Pure",
+    title: "The model's own odds, untouched (temperature 1, no cutoff, copying as trained)",
+    patch: { temperature: 1, minP: 0, copy: 1, repetitionPenalty: 1 },
   },
 ];
 
@@ -227,7 +233,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
               />
             </div>
             <div className="sampler-field">
-              <label title="The same seed, text and settings write the same branches. The seeds match OpenAI's sampler page.">
+              <label title="The same seed, text and settings write the same branches. With the OpenAI preset, they are those of OpenAI's sampler page.">
                 Seed
               </label>
               <input

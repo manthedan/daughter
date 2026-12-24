@@ -174,18 +174,23 @@ export const THEMES: ThemeMeta[] = [
   { id: "nerv", name: "NERV", subtitle: "MAGI HUD", kind: "dark", swatchBg: "#0a0c12", swatchAccent: "#ff3b30" },
 ];
 
-/** Temperature 0.85 and no cutoffs are the settings of OpenAI's sampler page. */
+/**
+ * Temperature, minP and copy were chosen by trying some 380 settings on 15 openings, then the
+ * best on 15 others, and by blind reading. The model tends to loop ("我也愛你。我也愛你。"):
+ * less copying prevents most of that, and a high temperature with a floor under the unlikely
+ * characters is livelier than a low one without making less sense.
+ */
 export const DEFAULT_SAMPLER: SamplerConfig = {
   n: 4,
   maxTokens: 48,
   stopMode: "natural",
-  temperature: 0.85,
+  temperature: 1.15,
   topP: 1.0,
-  minP: 0,
+  minP: 0.05,
   topK: 0,
   repetitionPenalty: 1.0,
   topLogprobs: 10,
-  copy: 1,
+  copy: 0.25,
   seed: null,
   startPoem: true,
 };

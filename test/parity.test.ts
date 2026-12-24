@@ -76,7 +76,8 @@ test("matches the published engine", { skip: skip || !page || !existsSync(page) 
         {
           prompt,
           startPoem: true,
-          sampler: { ...DEFAULT_SAMPLER, maxTokens: 200, stopMode: "exact" },
+          // The settings of OpenAI's page, not the app's defaults.
+          sampler: { ...DEFAULT_SAMPLER, temperature: 0.85, minP: 0, copy: 1, maxTokens: 200, stopMode: "exact" },
           n: 3,
           race: false,
           seed,

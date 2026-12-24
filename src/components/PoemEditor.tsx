@@ -8,10 +8,10 @@ import { Glyph } from "./PoemText";
 /** Openings for somebody who cannot type Chinese. Every character is one the model knows. */
 export const STARTERS = [
   { text: "今夜的月", meaning: "tonight's moon" },
-  { text: "我愛你", meaning: "I love you" },
+  { text: "貓睡在窗前", meaning: "a cat asleep by the window" },
   { text: "春風又來", meaning: "the spring wind is back" },
+  { text: "秋夜的燈", meaning: "a lamp on an autumn night" },
   { text: "你還記得嗎？", meaning: "do you still remember?" },
-  { text: "花兒", meaning: "flowers" },
 ];
 
 interface PoemEditorProps {
