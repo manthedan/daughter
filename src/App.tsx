@@ -206,6 +206,11 @@ export default function App() {
   const [scores, setScores] = useState<{ key: string; tokens: TokenSpan[] } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const waitingRef = useRef<{
+    treeId: string;
+    nodeId: string;
+    options: { n?: number; forcedFirst?: { id: number; text: string } };
+  } | null>(null);
   const horizonAbortRef = useRef<AbortController | null>(null);
   const finishGenerationRef = useRef<(() => void) | null>(null);
   const commitDraftRef = useRef<(() => string | null) | null>(null);
@@ -588,7 +593,9 @@ export default function App() {
     ) => {
       if (abortRef.current) return;
       if (status?.status !== "ready") {
-        showToast("The model is still loading");
+        const failed = status?.status === "error";
+        showToast(failed ? "The model did not load" : "Writing as soon as the model has loaded");
+        waitingRef.current = { treeId: baseTree.id, nodeId: parentNodeId, options };
         return;
       }
 
@@ -712,6 +719,17 @@ export default function App() {
     },
     [pushUndo, sampler, scheduleSave, showToast, showTree, status?.modelId, status?.status]
   );
+
+  // Branches asked for during the download are written after it, if the reader is still there.
+  useEffect(() => {
+    const waiting = waitingRef.current;
+    if (status?.status !== "ready" || !waiting) return;
+    waitingRef.current = null;
+    const cur = treeRef.current;
+    if (cur?.id === waiting.treeId && cur.activeNodeId === waiting.nodeId) {
+      runGeneration(cur, waiting.nodeId, waiting.options);
+    }
+  }, [runGeneration, status?.status]);
 
   const handleSprout = useCallback(
     (nodeId?: string) => {
