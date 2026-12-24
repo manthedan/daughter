@@ -95,6 +95,8 @@ test("her lines in English", () => {
     "你的名字是什麼？": "What is your name?",
     "花去哪裏？": "Where do the flowers go?",
     "如夢。": "Like a dream.",
+    "我記得你曾有我。": "I remember you once had me.",
+    "她曾在這裏。": "She was once here.",
   };
   for (const [zh, en] of Object.entries(readings)) assert.equal(readSentence(zh).text, en, zh);
 });

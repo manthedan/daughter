@@ -259,8 +259,8 @@ export function About() {
         If you would rather see many branches side by side, there is <a href="./loom.html">the loom</a>.
       </p>
       <p className="fine">
-        Keys: just type to say something, <kbd>Enter</kbd> to let her answer, <kbd>1</kbd> to <kbd>4</kbd> to choose
-        another answer, <kbd>↑</kbd> <kbd>↓</kbd> to go back and forth in the poem, <kbd>Backspace</kbd> to take back the
+        Keys: just type to say something, <kbd>Enter</kbd> to let her answer, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to
+        choose another answer, <kbd>↑</kbd> <kbd>↓</kbd> to go back and forth in the poem, <kbd>Backspace</kbd> to take back the
         end, <kbd>Ctrl</kbd> <kbd>Z</kbd> to undo.
       </p>
     </div>

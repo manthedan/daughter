@@ -119,12 +119,12 @@ const VERBS: Verb[] = `
   .sort((a, b) => b.zh.length - a.zh.length);
 
 /** What comes before the verb. */
-type Adverb = "too" | "still" | "not" | "never" | "will" | "can" | "want" | "again" | "truly" | "always" | "only" | "all" | "then" | "already" | "softly" | "together" | "come" | "now" | "dont" | "more" | "slowly";
+type Adverb = "too" | "still" | "not" | "never" | "will" | "can" | "want" | "again" | "truly" | "always" | "only" | "all" | "then" | "already" | "once" | "softly" | "together" | "come" | "now" | "dont" | "more" | "slowly";
 const ADVERBS: [string, Adverb][] = [
-  ["真的", "truly"], ["輕輕", "softly"], ["慢慢", "slowly"], ["一起", "together"], ["沒有", "never"], ["不要", "dont"], ["可以", "can"],
+  ["不曾", "never"], ["未曾", "never"], ["真的", "truly"], ["輕輕", "softly"], ["慢慢", "slowly"], ["一起", "together"], ["沒有", "never"], ["不要", "dont"], ["可以", "can"],
   ["也", "too"], ["亦", "too"], ["還", "still"], ["猶", "still"], ["不", "not"], ["沒", "never"], ["未", "never"], ["要", "will"], ["會", "will"], ["將", "will"],
   ["能", "can"], ["可", "can"], ["願", "want"], ["想", "want"], ["又", "again"], ["再", "again"], ["真", "truly"], ["總", "always"], ["永", "always"], ["只", "only"],
-  ["都", "all"], ["皆", "all"], ["就", "then"], ["已", "already"], ["曾", "already"], ["輕", "softly"], ["同", "together"], ["共", "together"], ["別", "dont"], ["來", "come"], ["更", "more"], ["才", "only"],
+  ["都", "all"], ["皆", "all"], ["就", "then"], ["已", "already"], ["曾", "once"], ["輕", "softly"], ["同", "together"], ["共", "together"], ["別", "dont"], ["來", "come"], ["更", "more"], ["才", "only"],
 ]; // prettier-ignore
 
 /** A person or thing in a sentence. */
@@ -206,11 +206,12 @@ function predicate(
   bare: boolean
 ): string {
   const has = (a: Adverb) => adverbs.includes(a);
+  if (has("once")) tense = "past";
   const be = forms[0] === "be";
   const fixed = forms[0].startsWith("can");
   const s = who?.s ?? "";
   const is3 = who?.be === "is";
-  const mid = (["all", "still", "truly", "always", "only", "softly", "slowly"] as Adverb[]).filter(has).join(" ");
+  const mid = (["all", "still", "once", "truly", "always", "only", "softly", "slowly"] as Adverb[]).filter(has).join(" ");
   const inner = [has("come") ? "come to" : "", has("want") ? "want to" : ""].filter(Boolean).join(" ");
   const tail = [after, has("again") ? "again" : "", has("together") ? "together" : "", has("already") && tense !== "past" ? "already" : "", has("too") ? "too" : "", has("then") ? "then" : ""].filter(Boolean).join(" ");
   const not = has("not") || has("never");
@@ -374,6 +375,7 @@ function verbPhrase(who: Noun | null, s: string, adverbs: readonly Adverb[], moo
 const SIDES: Record<string, string> = { 裏: "in", 裡: "in", 中: "in", 上: "on", 下: "under", 前: "before", 邊: "beside", 後: "behind" };
 /** "in the dream" */
 function locate(s: string): string | null {
+  if (/^[這那][裏裡]$/.test(s)) return s[0] === "這" ? "here" : "there";
   const side = SIDES[s.at(-1)!];
   const at = nouns(side ? s.slice(0, -1) : s, 1).find((n) => n.length === s.length - (side ? 1 : 0));
   if (!at) return null;
