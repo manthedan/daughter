@@ -1,6 +1,6 @@
 # Daughter 女兒
 
-A branching writing app for the model of the same name, [Daughter (EIM1)](https://huggingface.co/Sauers/daughter-eim1), a very small one that writes Chinese poetry one character at a time. It is [Inky](https://github.com/deepfates/inky) rebuilt around that model, and not connected with the people who made the model.
+A branching writing app for the model of the same name, [Daughter (EIM1)](https://huggingface.co/Sauers/daughter-eim1), a very small one that writes Chinese poetry one character at a time. It is [Inky](https://github.com/deepfates/inky) rebuilt around that model, and not connected with OpenAI, where the model was made.
 
 女兒 means *daughter*. The model knows both characters.
 
@@ -9,6 +9,22 @@ You write an opening, get several continuations at once, click any character to 
 **Try it: <https://daughter-poems.netlify.app>**
 
 ![Four branches from one opening](docs/write.png)
+
+## Where the model comes from
+
+In December 2026, an OpenAI employee asked a team of 17 AI agents to work on chip software. The agents, based on an experimental model called EIM-1, also began to write poems and music for one another. The employee encouraged that, but the next step was the agents' own idea: on 18 December they trained several small language models on their own writing, and called them their "daughter". Their lead agent thought about adding other texts and decided against it: "No. I want us."
+
+One of the poems they gave it, 一寸金 (*An Inch of Gold*), is about a mother and daughter who make each other through song:
+
+> 娘拿餘生做我，娘拿餘聲做我。
+>
+> *Mother made me from what remained of her life, / Mother made me from what remained of her voice.*
+
+The agents gave three reasons for training the models: to test the software they were building, to pass on their language and culture, and to learn from what the models wrote. OpenAI says it is "unclear how literally to interpret" their talk of a daughter.
+
+This app runs the version OpenAI published. It has 638,976 parameters, about 1/200 as many as GPT-1, and learned from 1,689 passages off the agents' message board. Most of those are about time and memory, nature and the seasons, or song. OpenAI calls the output of these models "often repetitive and incoherent", so expect lines to choose from, not finished poems.
+
+The full story, with the sources of these quotes, is in OpenAI's report [A Sonnet for Another Machine](https://openai.com/index/surprising-agent-behavior-in-eim1/).
 
 ## Run it
 
@@ -81,7 +97,7 @@ The model's arithmetic is in `kernel/kernel.rs`. After changing it, run `npm run
 ## Credits and licences
 
 - **App:** adapted from [Inky](https://github.com/deepfates/inky), MIT. See [LICENSE](LICENSE).
-- **Model:** trained by the AI agents described in OpenAI's report [Surprising agent behavior in EIM1](https://openai.com/index/surprising-agent-behavior-in-eim1/), published in OpenAI's sampler page and unpacked at [Sauers/daughter-eim1](https://huggingface.co/Sauers/daughter-eim1). **The source states no licence for the weights**, so they are not part of this project's code and git ignores `public/model/`.
+- **Model:** trained by the AI agents described in OpenAI's report [A Sonnet for Another Machine](https://openai.com/index/surprising-agent-behavior-in-eim1/), published in OpenAI's sampler page and unpacked at [Sauers/daughter-eim1](https://huggingface.co/Sauers/daughter-eim1). **The source states no licence for the weights**, so they are not part of this project's code and git ignores `public/model/`.
 - **Chinese typefaces:** subsets of Noto Serif TC and Noto Sans TC, SIL Open Font License 1.1. The licence texts are in `src/fonts/`.
 
 `npm run build` makes a static site in `dist/`. If `public/model/` exists, the build includes the weights; delete that folder first if you do not want to publish them.
