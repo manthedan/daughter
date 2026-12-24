@@ -1,6 +1,6 @@
 import React from "react";
 import { ArrowRight, Compass, RefreshCw, X } from "lucide-react";
-import { copyLabel, type HorizonItem, type HorizonResponse, type ReadingAid } from "../types";
+import { copyLabel, DEFAULT_SAMPLER, type HorizonItem, type HorizonResponse, type ReadingAid } from "../types";
 import { formatPct, formatTokenVisible, probAccentColor } from "../utils/tree";
 import { Glyph } from "./PoemText";
 import { GlossLine } from "./TokenHeatmapText";
@@ -39,7 +39,7 @@ export const HorizonRail: React.FC<HorizonRailProps> = ({
       <div className="horizon-title">
         <Compass size={13} />
         <span>Lookahead</span>
-        {copy !== 1 && <span className="horizon-pass-tag">Copying {copyLabel(copy)}</span>}
+        {copy !== DEFAULT_SAMPLER.copy && <span className="horizon-pass-tag">Copying {copyLabel(copy)}</span>}
       </div>
       <div className="horizon-head-btns">
         <button

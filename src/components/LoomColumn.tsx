@@ -15,6 +15,7 @@ import {
 import { leadLength, windowStart } from "../engine/window";
 import {
   copyLabel,
+  DEFAULT_SAMPLER,
   READING_AIDS,
   type CopyTrace,
   type HorizonItem,
@@ -435,7 +436,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
             </div>
           )}
 
-          {activeNode?.meta?.copy !== undefined && activeNode.meta.copy !== 1 && (
+          {activeNode?.meta?.copy !== undefined && activeNode.meta.copy !== DEFAULT_SAMPLER.copy && (
             <span className="whisper-tag">Copying {copyLabel(activeNode.meta.copy).toLowerCase()}</span>
           )}
         </div>
@@ -921,7 +922,7 @@ export const LoomColumn: React.FC<LoomColumnProps> = ({
                               : `${child.tokens.length} chars`}
                       </span>
                       <div className="take-right">
-                        {child.meta?.copy !== undefined && child.meta.copy !== 1 && (
+                        {child.meta?.copy !== undefined && child.meta.copy !== DEFAULT_SAMPLER.copy && (
                           <span className="take-copy-pill" title="Copying dial">
                             {copyLabel(child.meta.copy)}
                           </span>

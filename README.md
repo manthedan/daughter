@@ -4,6 +4,8 @@ A branching writing app for [Daughter (EIM1)](https://huggingface.co/Sauers/daug
 
 You write an opening, get several continuations at once, click any character to see what the model nearly wrote, and keep every version in a tree. You do not need to read Chinese: each character can carry its English meaning or its pinyin.
 
+**Try it: <https://mo-poems.netlify.app>**
+
 ![Four branches from one opening](docs/write.png)
 
 ## Run it
@@ -30,6 +32,17 @@ Your writing stays in this browser, at this address. Open the document list and 
 - **Lookahead** (`]`) shows the likeliest next characters and how each might go on.
 - **Map** (`M`) shows the whole tree. **Inspect** (`I`) shows the next character's exact odds as you move the dials, the paths ahead, the text the model can see, and four versions with different amounts of copying.
 - `Ctrl+K` lists every command, including the six themes.
+
+## The default settings
+
+The model loops easily: 我也愛你。我也愛你。 So the defaults were chosen by trying about 380 settings on 15 openings, then the best of them on 15 others, branching three times in a row as you would in the app.
+
+| | Temperature | Min-P | Copying | Repeated phrases |
+|---|---|---|---|---|
+| **Default** | 1.15 | 0.05 | ×¼ | 4.5% |
+| **OpenAI**, the settings of its sampler page | 0.85 | none | as trained | 13.4% |
+
+In a blind comparison, two AI readers also preferred the default. Under *Settings*, the *OpenAI* preset brings back the settings of OpenAI's page, and with the same seed the same poems. *Pure* gives the model's own odds.
 
 ## How it differs from Inky
 
@@ -69,4 +82,4 @@ The model's arithmetic is in `kernel/kernel.rs`. After changing it, run `npm run
 
 `npm run build` makes a static site in `dist/`. If `public/model/` exists, the build includes the weights; delete that folder first if you do not want to publish them.
 
-If the host sends the two headers in `vite.config.ts`, the model can use several threads. Without them it uses one, which takes about twice as long.
+On Netlify, `netlify.toml` sets everything up. Other hosts should send the two headers in it, which let the model use several threads. Without them it uses one, which takes about twice as long.

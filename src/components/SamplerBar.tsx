@@ -188,7 +188,7 @@ export const SamplerBar: React.FC<SamplerBarProps> = ({
           </span>
           <span>·</span>
           <span>T {sampler.temperature.toFixed(2)}</span>
-          {sampler.copy !== 1 && (
+          {sampler.copy !== DEFAULT_SAMPLER.copy && (
             <>
               <span>·</span>
               <span>Copying {copyLabel(sampler.copy)}</span>
